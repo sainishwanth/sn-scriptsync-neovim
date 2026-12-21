@@ -125,3 +125,7 @@ nvim -l tests/run.lua
 [SN Utils](https://snutils.com) and `@snutils/snu` by Arnoud Kooi. This plugin is unaffiliated: it
 only calls the public `snu` CLI and reads the files it writes, and it bundles none of SN Utils'
 code. `@servicenow/glide` types are by ServiceNow.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
