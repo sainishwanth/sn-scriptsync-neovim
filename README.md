@@ -35,7 +35,7 @@ lazy.nvim:
 ```lua
 {
   "<you>/nowsync.nvim",
-  event = "VeryLazy",
+  lazy = false, -- small; must register its :w hook before the first save
   opts = {
     -- root = "~/Documents/sn-scriptsync",
   },
