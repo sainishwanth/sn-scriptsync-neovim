@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# nowsync-open (Linux, optional): open files clicked in ServiceNow in a dedicated Neovim window,
+# even when no Neovim is running. Watches the snu bridge log for
+#   [snu] Saved <path> (pushed from <instance>)
+# and opens <workspace>/<path> in a terminal running `nvim --listen <socket>`, reusing it after.
+#
+#   nowsync-open            watch the log (run it from a user service or your autostart)
+#   nowsync-open <file>     open one file the same way
+#
+# Env: NOWSYNC_ROOT (default ~/Documents/sn-scriptsync), NOWSYNC_LOG, NOWSYNC_TERMINAL
+#      (ghostty|kitty|foot|alacritty|wezterm; default: first one found), NOWSYNC_CLASS.
+
+set -u
+WS="${NOWSYNC_ROOT:-$HOME/Documents/sn-scriptsync}"
+LOG="${NOWSYNC_LOG:-$HOME/.sn-scriptsync/snu-bridge.log}"
+SOCK="${XDG_RUNTIME_DIR:-/tmp}/nowsync-nvim.sock"
+CLASS="${NOWSYNC_CLASS:-dev.nowsync.nvim}"
+
+pick_terminal() {
+  if [ -n "${NOWSYNC_TERMINAL:-}" ]; then echo "$NOWSYNC_TERMINAL"; return; fi
+  for t in ghostty kitty foot alacritty wezterm; do command -v "$t" >/dev/null && { echo "$t"; return; }; done
+  echo xterm
+}
+TERM_BIN="$(pick_terminal)"
+
+nvim_alive() { [ -S "$SOCK" ] && nvim --server "$SOCK" --remote-expr '1' >/dev/null 2>&1; }
+
+focus() {
+  if command -v hyprctl >/dev/null; then
+    hyprctl dispatch focuswindow "class:^(${CLASS})\$" >/dev/null 2>&1
+  elif command -v swaymsg >/dev/null; then
+    swaymsg "[app_id=\"${CLASS}\"] focus" >/dev/null 2>&1
+  elif command -v wmctrl >/dev/null; then
+    wmctrl -x -a "$CLASS" >/dev/null 2>&1
+  fi
+}
+
+open_file() {
+  local f="$1"
+  if nvim_alive; then
+    nvim --server "$SOCK" --remote "$f" >/dev/null 2>&1
+    nvim --server "$SOCK" --remote-send '<C-\><C-N>:checktime<CR>' >/dev/null 2>&1
+  else
+    rm -f "$SOCK"
+    case "$TERM_BIN" in
+      ghostty)   setsid -f ghostty --class="$CLASS" --title="nowsync" -e nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+      kitty)     setsid -f kitty --class "$CLASS" --title nowsync nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+      foot)      setsid -f foot --app-id "$CLASS" --title nowsync nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+      alacritty) setsid -f alacritty --class "$CLASS" --title nowsync -e nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+      wezterm)   setsid -f wezterm start --class "$CLASS" -- nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+      *)         setsid -f "$TERM_BIN" -e nvim --listen "$SOCK" "$f" >/dev/null 2>&1 ;;
+    esac
+    for _ in $(seq 1 30); do nvim_alive && break; sleep 0.1; done
+  fi
+  focus
+}
+
+if [ $# -ge 1 ]; then
+  open_file "$(realpath "$1")"
+  exit 0
+fi
+
+mkdir -p "$(dirname "$LOG")"; touch "$LOG"
+tail -F -n0 "$LOG" 2>/dev/null | while IFS= read -r line; do
+  case "$line" in
+    *"[snu] Saved "*" (pushed from "*)
+      rel="${line#*\[snu\] Saved }"
+      rel="${rel% (pushed from *}"
+      [ -f "$WS/$rel" ] && open_file "$WS/$rel"
+      ;;
+  esac
+done

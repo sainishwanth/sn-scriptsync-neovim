@@ -1,0 +1,17 @@
+[Unit]
+Description=SN Utils bridge (snu) for nowsync.nvim
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Documents/sn-scriptsync
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=SNU_DISABLE_UPDATE_CHECK=1
+ExecStart=/usr/bin/env snu serve
+StandardOutput=append:%h/.sn-scriptsync/snu-bridge.log
+StandardError=append:%h/.sn-scriptsync/snu-bridge.log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

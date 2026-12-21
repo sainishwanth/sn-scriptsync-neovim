@@ -1,0 +1,59 @@
+*nowsync.txt*   ServiceNow ScriptSync (SN Utils) for Neovim
+
+==============================================================================
+CONTENTS                                                    *nowsync*
+
+  1. Requirements ............................ |nowsync-requirements|
+  2. Setup ................................... |nowsync-setup|
+  3. Commands ................................ |nowsync-commands|
+  4. Configuration ........................... |nowsync-config|
+
+==============================================================================
+1. REQUIREMENTS                                        *nowsync-requirements*
+
+  - Neovim 0.10+
+  - Node.js 20+ and the SN Utils CLI: `npm install -g @snutils/snu`
+  - SN Utils browser extension with "sn-scriptsync buttons" enabled
+
+Check with |:checkhealth| nowsync.
+
+==============================================================================
+2. SETUP                                                     *nowsync-setup*
+>lua
+    require("nowsync").setup({})
+<
+On the instance, type /token in the SN Utils slash box and keep the helper
+tab open. Click the ScriptSync icon next to a script field and the file
+opens in Neovim. Save with :w to push it back.
+
+==============================================================================
+3. COMMANDS                                               *nowsync-commands*
+
+:NowSync push           Push the current file.
+:NowSync push!          Push without the production prompt.
+:NowSync pull {table} [{query}]
+                        Pull records (encoded query) and open them.
+:NowSync refresh        Reload the current file from the instance.
+:NowSync browser        Open the current record in the browser.
+:NowSync autopush       Toggle push-on-save.
+:NowSync start|stop|restart
+                        Manage the snu bridge.
+:NowSync status         Show connection details (snu context).
+:NowSync types          Install ServiceNow API types for JS completion.
+:NowSync workspace      Open the workspace folder.
+
+==============================================================================
+4. CONFIGURATION                                            *nowsync-config*
+
+root                    Workspace folder. Default ~/Documents/sn-scriptsync
+snu_cmd                 CLI command (table). Default: snu, else npx.
+auto_start_bridge       Start `snu serve --detach` on startup. Default true
+push_on_save            Push on :w. Default true
+safe_instance_patterns  Lua patterns; other instances need confirmation.
+                        false disables the prompt.
+open_on_push            Open files sent from the browser. Default true
+focus_cmd               Command run after opening a sent file.
+log_file                Bridge log. Default ~/.sn-scriptsync/snu-bridge.log
+disable_autoformat      Disable format-on-save in synced buffers. Default true
+
+ vim:tw=78:ts=8:ft=help:norl:

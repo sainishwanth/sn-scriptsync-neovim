@@ -1,0 +1,6 @@
+# never commit pulled instance code or session data
+/sn-scriptsync/
+*.log
+node_modules/
+.DS_Store
+doc/tags
