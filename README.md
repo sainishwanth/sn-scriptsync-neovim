@@ -1,4 +1,4 @@
-# nowsync.nvim
+# sn-scriptsync-neovim (nowsync.nvim)
 
 Edit ServiceNow scripts in Neovim with [SN Utils](https://snutils.com). It works like SN Utils'
 VS Code ScriptSync extension:
@@ -34,7 +34,8 @@ lazy.nvim:
 
 ```lua
 {
-  "<you>/nowsync.nvim",
+  "sainishwanth/sn-scriptsync-neovim",
+  main = "nowsync",
   lazy = false, -- small; must register its :w hook before the first save
   opts = {
     -- root = "~/Documents/sn-scriptsync",
