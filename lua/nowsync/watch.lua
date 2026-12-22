@@ -55,8 +55,15 @@ local function rescue(rel, entry, file)
   if not entry.content or entry.content == util.read_file(file) then return end
   local copy = vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "backup",
     os.date("%Y%m%d-%H%M%S-") .. rel:gsub("/", "__"))
+  local base, n = copy, 1
+  while vim.uv.fs_stat(copy) do -- two clicks within a second
+    n = n + 1
+    copy = base .. "." .. n
+  end
   if util.write_file(copy, entry.content) then
     util.warn(rel .. " was replaced from the browser. Your unpushed version is in " .. copy)
+  else
+    util.error(rel .. " was replaced from the browser and your unpushed version could not be saved to " .. copy)
   end
 end
 
@@ -66,7 +73,7 @@ local function received(rel)
   local queue = require("nowsync.queue")
   local entry = queue.get(file)
   if entry then rescue(rel, entry, file) end
-  require("nowsync.known").mark(file)
+  require("nowsync.known").synced(file)
   if entry and entry.state ~= "syncing" and entry.state ~= "approval" then queue.remove(file) end
   if cfg().open_on_push and M.is_active() then open(rel, file) end
 end

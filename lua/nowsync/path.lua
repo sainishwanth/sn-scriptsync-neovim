@@ -100,12 +100,34 @@ function M.is_variable(info) return info.field:match("^variable%-") ~= nil end
 
 function M.label(info) return info.table .. "/" .. info.name .. "." .. info.field end
 
+-- English words that end like a test instance.
+local NOT_TEST = { "latest", "contest", "protest" }
+
+local function ends_in(name, word)
+  if name == word then return true end
+  if name:sub(-#word) ~= word then return false end
+  for _, w in ipairs(NOT_TEST) do
+    if #w > #word and name:sub(-#w) == w then return false end
+  end
+  return true
+end
+
+--- Whether writes may go to this instance without asking. In doubt: no.
+--- A plain word in safe_instance_patterns must be the end of the name; digits may follow. "dev" matches
+--- acmedev, acme-dev, acmedev2 and dev12345, not devonprod. An entry with any other character is a Lua
+--- pattern for the lower-case name.
 function M.is_safe_instance(instance)
   local pats = require("nowsync.config").options.safe_instance_patterns
   if pats == false then return true end
   local name = instance:lower()
+  local stem = name:gsub("[-_]?%d+$", "")
   for _, p in ipairs(pats or {}) do
-    if name:match(p) then return true end
+    if p:match("^[%w_-]+$") then
+      p = p:lower()
+      if ends_in(name, p) or ends_in(stem, p) then return true end
+    elseif p ~= "" and name:match(p) then
+      return true
+    end
   end
   return false
 end

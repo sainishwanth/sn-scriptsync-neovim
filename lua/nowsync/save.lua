@@ -28,8 +28,9 @@ function M.on_cmdline(line)
   end
 end
 
-function M.on_write(buf)
-  local file = vim.fs.normalize(vim.api.nvim_buf_get_name(buf))
+--- file = the path that was written; with `:w other/path` that is not the buffer's own file.
+function M.on_write(buf, file)
+  file = vim.fs.normalize(vim.fn.fnamemodify(file, ":p"))
   local info = path.parse(file)
   if not info then
     local project = path.sdk_project(file)

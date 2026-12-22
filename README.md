@@ -127,7 +127,7 @@ require("nowsync").setup({
   auto_start_bridge = true,
   restart_cmd = nil,                    -- e.g. { "systemctl", "--user", "restart", "snu-bridge" }
   push_on_save = true,                  -- true: :w pushes, :wa queues; "always": both push; false: queue only
-  -- writes ask for confirmation unless the instance name matches one of these
+  -- writes ask for confirmation unless the instance name ends in one of these (digits may follow)
   safe_instance_patterns = { "dev", "uat", "test", "qa", "sbx", "sandbox", "stg", "staging", "pdi" },
   monitor_external = true,              -- queue files changed outside Neovim
   sync_delay = 0,                       -- seconds until such changes are pushed; 0 = only by hand
@@ -157,14 +157,23 @@ Except for new records, these files are written by SN Utils / snu, not by this p
   your browser session. Check both before saving, or set them with `:NowSync switch`.
 - **Production guard:** every command that writes to an instance (push, queue, create, run, switch, SDK
   deploy) asks first when the instance name doesn't match `safe_instance_patterns` (for example `acme` =
-  acme.service-now.com). `push!` asks too. Create and run always ask.
+  acme.service-now.com). `push!` asks too. Create and run always ask. A word like `dev` must be the end of
+  the name: `acmedev`, `acme-dev`, `acmedev2` and `dev12345` match, `devonprod` and `dev-acme` don't. For
+  other names add the full name, or a Lua pattern such as `"^dev%-acme$"`.
 - **Auto-sync never touches production:** with `sync_delay` above 0, changes for instances that don't
   match `safe_instance_patterns` stay in the queue until you push them.
 - **Saves:** `:w` pushes; `:wa` and other multi-file writes are queued. Neovim can't tell a single
-  auto-save from `:w`, so set `push_on_save = false` if you use an auto-save plugin.
-- **"Not confirmed":** the write may have happened, but the answer was lost or the read-back differed.
-  Check the record; nothing is retried by itself.
-- **Closing Neovim:** `:wq` waits for the push. Files that were not pushed come back in the queue next time.
+  auto-save from `:w`, so set `push_on_save = false` if you use an auto-save plugin. `:w other/path` pushes
+  the file that was written, not the one the buffer belongs to.
+- **"Not confirmed":** the write may have happened, but the answer was lost, or it didn't include the saved
+  value, or the value differed. Check the record; nothing is retried by itself. One field is checked with a
+  separate read. Several fields of a record go in one request and are checked against its answer only.
+- **Clicks over unpushed work:** if you click a field in the browser while your version of that file is in
+  the queue, your version is copied to `backup/` in `stdpath("state")/nowsync` and the message shows where.
+- **Refresh** asks before replacing a file, unless it is still what Neovim last pulled or pushed in this
+  session. Opening a search hit or update set entry asks when it could replace a local file that was never sent.
+- **Closing Neovim:** `:wq` waits for the push. The queue is saved after every change, so files that were not
+  pushed come back next time, also after a crash.
 - **Several Neovims:** if more than one is open, the one you focused last opens files clicked in the
   browser and queues outside changes.
 - **VS Code:** the VS Code ScriptSync extension and the snu bridge share port 1978. If VS Code is

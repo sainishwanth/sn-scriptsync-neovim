@@ -62,7 +62,8 @@ f = T.file(SI)
 T.rules({
   { match = "record update", err = { code = "E_REVIEW_PENDING", error = "wait", details = { reviewId = "rev_1" } } },
   { match = "review result", once = true, err = { code = "E_REVIEW_PENDING", error = "wait", details = { reviewId = "rev_1" } } },
-  { match = "review result", out = { reviewId = "rev_1", command = "update_record", success = true } },
+  { match = "review result", out = { reviewId = "rev_1", command = "update_record", success = true, verified = true,
+    field = "script", persisted = { script = "var a;" } } },
 })
 require("nowsync.sync").push(f)
 ok("approved write leaves the queue", T.wait(function()
@@ -105,6 +106,7 @@ local css = T.file("irmdev/x_app/sp_widget/W/css.scss", "local edit")
 local tpl = T.file("irmdev/x_app/sp_widget/W/template.html", "old")
 T.rules({ { match = "record get", out = { table = "sp_widget", record = { template = "<b>new</b>" } } } })
 vim.cmd.edit(tpl)
+T.answers = { 2 }
 require("nowsync.sync").refresh(tpl)
 ok("field refreshed", T.wait(function() return T.read(tpl) == "<b>new</b>" end))
 eq("sibling untouched", T.read(css), "local edit")

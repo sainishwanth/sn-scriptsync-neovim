@@ -10,7 +10,6 @@ local diff = require("nowsync.diff")
 
 local M = {}
 
-local payloads = {} -- "<instance>/<table>/<id>" -> payload
 local pro = {} -- instance -> true
 local MAX_FETCH = 40
 
@@ -29,16 +28,14 @@ function M.require_pro(inst, cb)
   end)
 end
 
+--- Always reads from the instance: entries of an open update set are rewritten in place.
 --- cb(payload|nil, message|nil)
 function M.payload(inst, tbl, id, cb)
-  local key = inst .. "/" .. tbl .. "/" .. id
-  if payloads[key] then return cb(payloads[key]) end
   if not path.valid_id(id) then return cb(nil, "bad id") end
   util.snu({ "record", "get", tbl, id, "--fields", "payload", "--instance", inst, "--json" }, {}, function(ok, data, res)
     if not ok then return cb(nil, errors.describe(data, res).text) end
     local p = data and type(data.record) == "table" and data.record.payload
     if type(p) ~= "string" or p == "" then return cb(nil, "the payload can't be read") end
-    payloads[key] = p
     cb(p)
   end)
 end
@@ -121,14 +118,18 @@ function M.list_url(base, tbl, un)
 end
 
 --- Field text of a history entry. cb(text|nil, message|nil)
+--- The payload is kept on the entry, so it lives as long as the listing it belongs to.
 function M.field_text(info, sys_id, entry, field, cb)
-  M.payload(info.instance, entry.table, entry.id, function(p, err)
+  local function use(p, err)
     if not p then return cb(nil, err) end
+    entry.payload = p
     local fields, perr = require("nowsync.xml").record_fields(p, info.table, sys_id)
     if not fields then return cb(nil, perr) end
     if type(fields[field]) ~= "string" then return cb(nil, "this version has no readable " .. field) end
     cb(fields[field])
-  end)
+  end
+  if entry.payload then return use(entry.payload) end
+  M.payload(info.instance, entry.table, entry.id, use)
 end
 
 --- The first entry whose text differs: completed update sets, then saved versions, then everything.

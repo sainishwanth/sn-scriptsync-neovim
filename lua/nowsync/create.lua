@@ -163,7 +163,7 @@ function M.create(name)
         local queue = require("nowsync.queue")
         for _, v in pairs(fields) do
           queue.remove(v.file)
-          known.mark(v.file, util.hash(v.content))
+          known.synced(v.file, util.hash(v.content))
           if util.read_file(v.file) ~= v.content then
             queue.add(v.file, { held = true, reason = "changed while the record was being created" })
           end

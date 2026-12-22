@@ -31,7 +31,44 @@ local function cfg() return require("nowsync.config").options end
 
 local function state_file() return vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "queue.json") end
 
+-- The list on disk follows every change, so a crash loses nothing. Other running Neovims keep their own
+-- entries in the same file; `session` tells them apart.
+local pid = vim.uv.os_getpid()
+local function new_session() return ("%d-%s"):format(pid, tostring(vim.uv.hrtime())) end
+local session = new_session()
+local dirty = false
+
+--- Write this session's entries (paths and reasons only). drop = files to forget from ended sessions.
+local function save_state(drop)
+  dirty = false
+  local saved, new = util.read_json(state_file()) or {}, {}
+  for f, s in pairs(saved) do
+    local mine = type(s) == "table" and s.session == session
+    if not mine and not (drop and drop[f]) then new[f] = s end
+  end
+  for f, e in pairs(entries) do
+    local sent = IN_FLIGHT[e.state] or e.state == "waiting"
+    new[f] = {
+      reason = sent and "Neovim closed before the instance answered; check the record" or e.reason or "not pushed yet",
+      pid = pid,
+      session = session,
+    }
+  end
+  if vim.deep_equal(saved, new) then return end
+  if not next(new) then
+    os.remove(state_file())
+  elseif not util.write_file(state_file(), vim.json.encode(new), true) then
+    util.error("The queue can't be saved to " .. state_file())
+  end
+end
+
 local function changed()
+  if not dirty then -- one write for all changes of this event-loop turn
+    dirty = true
+    vim.schedule(function()
+      if dirty then save_state() end
+    end)
+  end
   vim.schedule(function()
     pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "NowSyncQueue", modeline = false })
   end)
@@ -123,6 +160,7 @@ function M.add(file, opts)
   if e and e.held and not held then held, reason = true, e.reason end -- only the user releases a held file
   if e and (IN_FLIGHT[e.state] or e.state == "waiting") then
     e.held, e.later_reason = held, reason -- settle() compares contents and keeps the file if it differs
+    e.content = util.read_file(file) or e.content
   else
     e = e or { file = file }
     e.info, e.held, e.reason = info, held, reason
@@ -170,8 +208,11 @@ end
 
 local function record_key(info, sys_id) return table.concat({ info.instance, info.table, sys_id }, "|") end
 
-local function same_text(a, b)
-  return type(a) == "string" and type(b) == "string" and a:gsub("\r\n", "\n") == b:gsub("\r\n", "\n")
+--- Compare a value the instance returned with the text that was sent.
+local function same_text(got, text)
+  if type(got) == "table" then got = got.value end
+  if type(got) == "number" or type(got) == "boolean" then got = tostring(got) end
+  return type(got) == "string" and got:gsub("\r\n", "\n") == text:gsub("\r\n", "\n")
 end
 
 local dispatch
@@ -196,7 +237,7 @@ local function settle(key, batch, outcome)
     e.sent = nil
     run_step(sent.run, outcome.state == "ok" and "ok" or "bad")
     table.insert(labels, path.label(e.info))
-    if outcome.state == "ok" then known.mark(e.file, sent.hash) end
+    if outcome.state == "ok" then known.synced(e.file, sent.hash) end
     if entries[e.file] == e then -- otherwise the queue was cleared meanwhile
       if outcome.state == "ok" then
         if e.job and e.job.hash == sent.hash then
@@ -216,6 +257,7 @@ local function settle(key, batch, outcome)
       else
         e.reason = outcome.text
         e.held = true
+        e.content = util.read_file(e.file) or e.content
         if e.job and outcome.state == "held" then -- not connected: don't try the next one either
           run_step(e.job.run, "bad")
           e.job = nil
@@ -246,21 +288,25 @@ local function settle(key, batch, outcome)
   changed()
 end
 
---- Check a success result against what was sent.
+--- Check a success result against what was sent. Exit code 0 alone proves nothing: snu 0.6.9 answers a
+--- single field with verified = true and `persisted`, several fields with `persisted` only.
 local function verify(data, batch)
-  data = type(data) == "table" and data or {}
-  local persisted = type(data.persisted) == "table" and data.persisted or nil
-  if data.verified ~= true and persisted then
-    for _, e in ipairs(batch) do
-      local got = persisted[e.info.field]
-      if got == nil and e.sent.content ~= "" then
-        return { state = "unconfirmed", text = "the instance did not return " .. e.info.field }
-      elseif got ~= nil and not same_text(got, e.sent.content) then
-        return { state = "unconfirmed", text = "the instance returned a different value for " .. e.info.field }
-      end
+  local function unconfirmed(text) return { state = "unconfirmed", text = text } end
+  if type(data) ~= "table" or not next(data) then return unconfirmed("snu gave no result") end
+  if data.success == false or data.verified == false then
+    return unconfirmed("snu reports that the saved value was not verified")
+  end
+  local persisted = type(data.persisted) == "table" and data.persisted or {}
+  for _, e in ipairs(batch) do
+    local got = persisted[e.info.field]
+    if got == nil then
+      -- JSON null and a missing field look the same here; only snu's own check settles it
+      if data.verified ~= true then return unconfirmed("the instance did not return " .. e.info.field) end
+    elseif not same_text(got, e.sent.content) then
+      return unconfirmed("the instance returned a different value for " .. e.info.field)
     end
   end
-  local text = (data.verified ~= true and not persisted) and " (no read-back returned)" or ""
+  local text = ""
   if type(data.warnings) == "table" and #data.warnings > 0 then
     text = text .. "\n" .. table.concat(vim.tbl_map(tostring, data.warnings), "\n")
   end
@@ -385,7 +431,7 @@ function M.sync(files, opts)
       for _, j in ipairs(jobs) do
         j.run = run
         local e = entries[j.file] or { file = j.file }
-        e.info = j.info
+        e.info, e.content = j.info, j.content
         if e.job then run_step(e.job.run) end -- a newer save replaces one that was still waiting
         e.job = j
         if not IN_FLIGHT[e.state] then e.state = "waiting" end
@@ -418,35 +464,46 @@ end
 
 -- across sessions ----------------------------------------------------------------------------------
 
---- Remember unsent files for the next session (paths and reasons only).
-function M.persist()
-  local saved = util.read_json(state_file()) or {}
-  for f, e in pairs(entries) do
-    local lost = IN_FLIGHT[e.state] or e.state == "waiting"
-    saved[f] = lost and "Neovim closed before the instance answered; check the record" or e.reason or "not pushed yet"
-  end
-  if next(saved) then util.write_file(state_file(), vim.json.encode(saved), true) end
+--- Write the list now instead of at the end of this event-loop turn.
+function M.persist() save_state() end
+
+--- True when the Neovim that wrote this saved entry is still running; it looks after the entry itself.
+local function owner_alive(s)
+  local id = type(s) == "table" and tonumber(s.pid)
+  if not id or id == pid then return false end
+  local ok, ret = pcall(vim.uv.kill, id, 0)
+  if not ok or ret ~= 0 then return false end
+  local readable, proc = pcall(vim.api.nvim_get_proc, id)
+  if not readable then return true end
+  return type(proc) == "table" and tostring(proc.name):find("nvim", 1, true) ~= nil -- else: the id was reused
 end
 
 --- Take over files left by an earlier session. They come back held.
 function M.restore()
   local saved = util.read_json(state_file())
   if not saved then return end
-  local rest, n = {}, 0
-  for f, reason in pairs(saved) do
-    if path.parse(f) and vim.uv.fs_stat(f) then
-      if not entries[f] then M.add(f, { held = true, reason = tostring(reason) }) end
-      n = n + 1
-    elseif not vim.startswith(f, cfg().root .. "/") then
-      rest[f] = reason -- another workspace
+  local drop, n = {}, 0
+  for f, s in pairs(saved) do
+    local reason = type(s) == "table" and s.reason or s -- older versions stored a plain string
+    if not (type(s) == "table" and s.session == session or owner_alive(s)) then
+      if path.parse(f) and vim.uv.fs_stat(f) then
+        if not entries[f] then M.add(f, { held = true, reason = tostring(reason) }) end
+        drop[f] = true -- saved again below as an entry of this session
+        n = n + 1
+      elseif vim.startswith(f, cfg().root .. "/") then
+        drop[f] = true -- the file is gone; files of other workspaces are kept
+      end
     end
   end
-  if next(rest) then util.write_file(state_file(), vim.json.encode(rest), true) else os.remove(state_file()) end
+  save_state(drop)
   if n > 0 then util.notify(util.plural(n, "file") .. " not pushed in an earlier session: :NowSync queue") end
 end
 
+--- Forget everything in memory. The saved list stays.
 function M.teardown()
+  if dirty then save_state() end
   entries, inflight = {}, {}
+  session = new_session()
   stop_timer()
 end
 

@@ -43,7 +43,7 @@ function M.pulled_files(records)
       if file and f.action == "skipped_empty" then
         table.insert(skipped, file)
       elseif file then
-        known.mark(file)
+        known.synced(file)
         table.insert(files, file)
       end
     end
@@ -66,9 +66,9 @@ function M.at_risk(prefix)
   return files
 end
 
---- Ask before a pull that may overwrite local work.
-function M.confirm_overwrite(prefix)
-  local files = M.at_risk(prefix)
+--- Ask before a pull that may overwrite local work. files = the ones at risk, when the caller knows them.
+function M.confirm_overwrite(prefix, files)
+  files = files or M.at_risk(prefix)
   if #files == 0 then return true end
   local names = vim.tbl_map(function(f) return f:sub(#cfg().root + 2) end, vim.list_slice(files, 1, 10))
   return vim.fn.confirm("These files have changes that are not on the instance; the pull may overwrite them:\n"
@@ -137,7 +137,7 @@ end
 
 local function store(file, value)
   util.write_file(file, value)
-  known.mark(file, util.hash(value))
+  known.synced(file, util.hash(value))
   queue().remove(file)
   util.reload(file, true)
 end
@@ -154,12 +154,15 @@ function M.refresh(file)
     end
     local disk = util.read_file(file)
     if disk == value and not util.is_modified(file) then
-      known.mark(file)
+      known.synced(file)
       queue().remove(file)
       return util.notify(path.label(info) .. " is already up to date")
     end
-    if util.is_modified(file) or queue().get(file) then
-      local ans = vim.fn.confirm(path.label(info) .. " has local changes that are not on " .. info.instance .. ".",
+    -- Only a file that is still what this session last saw on the instance is replaced without asking.
+    local edited = util.is_modified(file) or queue().get(file) ~= nil
+    if edited or (disk and not known.is_synced(file, disk)) then
+      local ans = vim.fn.confirm(path.label(info) .. (edited and " has local changes that are not on "
+        or " may have local changes: it differs from the version on ") .. info.instance .. ".",
         "&Keep mine\n&Overwrite with the instance version\n&Show diff", 1)
       if ans == 3 then
         return require("nowsync.diff").open(file, value, info.instance .. " (now)")

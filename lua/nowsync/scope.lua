@@ -37,6 +37,31 @@ function M.find_local(inst, tbl, sys_id, field)
   end
 end
 
+--- Local files that pulling this record may overwrite. Files mapped to other records are safe: snu picks
+--- another name then. Files without a sys_id are not on the instance and may have the record's name.
+local function unsent(inst, tbl, sys_id, field)
+  local out = {}
+  for _, dir in ipairs(vim.fn.glob(("%s/%s/*/%s"):format(cfg().root, inst, tbl), true, true)) do
+    dir = vim.fs.normalize(dir)
+    local map = util.read_json(dir .. "/_map.json") or {}
+    local function consider(file, changed)
+      local info = path.parse(file)
+      if not info or info.table ~= tbl or (field and info.field ~= field) then return end
+      local id = info.sys_id or map[info.name]
+      if (changed and id == sys_id) or (not id and (changed or (util.read_file(file) or "") ~= "")) then
+        out[file] = true
+      end
+    end
+    for f, kind in vim.fs.dir(dir, { depth = path.FOLDER_TABLES[tbl] and 2 or 1 }) do
+      if kind == "file" then consider(dir .. "/" .. f) end
+    end
+    for _, f in ipairs(sync.at_risk(dir .. "/")) do consider(f, true) end
+  end
+  local files = vim.tbl_keys(out)
+  table.sort(files)
+  return files
+end
+
 --- Open a record field, pulling it only when there is no local copy.
 function M.open_field(inst, tbl, sys_id, field, on_open)
   local file = M.find_local(inst, tbl, sys_id, field)
@@ -46,12 +71,18 @@ function M.open_field(inst, tbl, sys_id, field, on_open)
   end
   if file then return show(file) end
   if not path.valid_id(sys_id) or not tbl:match("^[%w_]+$") then return end
+  local risky = unsent(inst, tbl, sys_id, field)
+  if not sync.confirm_overwrite(nil, risky) then return util.warn("Not pulled.") end
   local args = { "pull", tbl, "--sys-id", sys_id }
   if field then vim.list_extend(args, { "--fields", field }) end
   vim.list_extend(args, { "--instance", inst, "--json" })
   sync.run_pull(args, function(ok, data, res)
     if not ok then return errors.notify("Pull", data, res) end
     local files, skipped = sync.pulled_files(data and data.records)
+    for _, f in ipairs(files) do
+      util.reload(f, vim.tbl_contains(risky, f)) -- edits made since the question are not discarded
+      if not util.is_modified(f) then require("nowsync.queue").remove(f) end
+    end
     if files[1] then return show(files[1]) end
     util.warn(#skipped > 0 and "The field is empty on the instance." or "Nothing to open: no code field came back.")
   end)

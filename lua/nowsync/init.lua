@@ -115,7 +115,7 @@ function M.setup(opts)
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = group,
     pattern = pattern,
-    callback = function(ev) require("nowsync.save").on_write(ev.buf) end,
+    callback = function(ev) require("nowsync.save").on_write(ev.buf, ev.match) end,
   })
   vim.api.nvim_create_autocmd("CmdlineLeave", {
     group = group,

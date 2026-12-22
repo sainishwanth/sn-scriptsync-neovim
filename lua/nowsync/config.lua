@@ -14,8 +14,9 @@ M.defaults = {
   -- true: :w pushes the file; :wa and other multi-file writes are queued (:NowSync queue).
   -- "always": every write pushes. false: every write is only queued.
   push_on_save = true,
-  -- Ask before writing to an instance whose name does not match any of these Lua patterns.
-  -- Set to false to never ask.
+  -- Ask before writing to an instance whose name does not end in one of these words (digits may follow:
+  -- acmedev, acme-dev, acmedev2, dev12345). Entries with other characters are Lua patterns for the
+  -- lower-case name, e.g. "^dev%-acme$". Set to false to never ask.
   safe_instance_patterns = { "dev", "uat", "test", "qa", "sbx", "sandbox", "stg", "staging", "pdi" },
   -- Queue files that change outside Neovim (agents, git, other editors).
   monitor_external = true,

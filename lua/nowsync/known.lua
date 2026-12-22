@@ -19,4 +19,15 @@ function M.mark(file, hash)
   return hash
 end
 
+local instance = {} -- file -> hash of the content last seen on the instance
+
+--- Same, for content that is on the instance: pulled, pushed and confirmed, or sent from the browser.
+function M.synced(file, hash) instance[vim.fs.normalize(file)] = M.mark(file, hash) end
+
+--- True when `text` is what this session last saw on the instance for the file.
+function M.is_synced(file, text)
+  local hash = instance[vim.fs.normalize(file)]
+  return hash ~= nil and text ~= nil and util.hash(text) == hash
+end
+
 return M
