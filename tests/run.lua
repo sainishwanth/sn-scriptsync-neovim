@@ -2,6 +2,7 @@
 -- Every snu call goes to tests/stub_snu.lua; no bridge or instance is ever contacted.
 local repo = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo)
+vim.cmd.source(repo .. "/plugin/nowsync.lua")
 
 -- Private state/cache dirs, set before any plugin module reads stdpath().
 local base = vim.fn.tempname()
