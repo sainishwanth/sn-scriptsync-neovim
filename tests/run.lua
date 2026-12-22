@@ -1,49 +1,142 @@
--- Headless tests: nvim -l tests/run.lua   (from the repo root)
-vim.opt.rtp:prepend(vim.fn.getcwd())
+-- Headless tests: nvim -l tests/run.lua [spec name]   (from the repo root)
+-- Every snu call goes to tests/stub_snu.lua; no bridge or instance is ever contacted.
+local repo = vim.fn.getcwd()
+vim.opt.rtp:prepend(repo)
 
-local failures, count = 0, 0
-local function eq(name, got, want)
-  count = count + 1
+-- Private state/cache dirs, set before any plugin module reads stdpath().
+local base = vim.fn.tempname()
+for _, k in ipairs({ "STATE", "CACHE", "DATA", "CONFIG" }) do
+  vim.env["XDG_" .. k .. "_HOME"] = base .. "/" .. k:lower()
+  vim.fn.mkdir(vim.fn.stdpath(k:lower()), "p")
+end
+
+local T = { failures = 0, count = 0 }
+_G.T = T
+
+function T.eq(name, got, want)
+  T.count = T.count + 1
   if not vim.deep_equal(got, want) then
-    failures = failures + 1
-    io.stderr:write(("FAIL %s\n  got:  %s\n  want: %s\n"):format(name, vim.inspect(got), vim.inspect(want)))
+    T.failures = T.failures + 1
+    io.stderr:write(("FAIL [%s] %s\n  got:  %s\n  want: %s\n"):format(T.spec, name, vim.inspect(got), vim.inspect(want)))
   end
 end
 
-local tmp = vim.fn.tempname()
-vim.fn.mkdir(tmp .. "/irmdev/global/sys_script_include", "p")
-vim.fn.mkdir(tmp .. "/irmdev/x_app/sp_widget/My-Widget", "p")
+function T.ok(name, cond) T.eq(name, cond and true or false, true) end
 
-require("nowsync.config").setup({ root = tmp, auto_start_bridge = false, open_on_push = false })
-local path = require("nowsync.path")
+-- UI stand-ins: prompts take queued answers and otherwise the default (No).
+vim.notify = function(msg, level) table.insert(T.notes, { msg = msg, level = level }) end
+vim.fn.confirm = function(msg, _, default)
+  table.insert(T.prompts, msg)
+  return table.remove(T.answers, 1) or default or 0
+end
+vim.ui.select = function(items, opts, cb)
+  table.insert(T.prompts, opts and opts.prompt or "")
+  local want = table.remove(T.picks, 1)
+  for i, it in ipairs(items) do
+    local label = opts and opts.format_item and opts.format_item(it) or tostring(it)
+    if want and label:find(want, 1, true) then return cb(it, i) end
+  end
+  cb(nil)
+end
+vim.ui.open = function(url) table.insert(T.opened, url) end
 
-local si = tmp .. "/irmdev/global/sys_script_include/MyUtils.script.js"
-local info = path.parse(si)
-eq("script include table", info and info.table, "sys_script_include")
-eq("script include name", info and info.name, "MyUtils")
-eq("script include field", info and info.field, "script")
-eq("script include instance", info and info.instance, "irmdev")
+function T.noted(text)
+  for _, n in ipairs(T.notes) do
+    if n.msg:find(text, 1, true) then return true end
+  end
+  return false
+end
 
-local w = path.parse(tmp .. "/irmdev/x_app/sp_widget/My-Widget/client_script.js")
-eq("widget name", w and w.name, "My-Widget")
-eq("widget field", w and w.field, "client_script")
-eq("widget scope", w and w.scope, "x_app")
+function T.write(p, content)
+  vim.fn.mkdir(vim.fs.dirname(p), "p")
+  local fd = assert(io.open(p, "wb"))
+  fd:write(content)
+  fd:close()
+end
 
-eq("outside root", path.parse("/etc/passwd"), nil)
-eq("map file ignored", path.parse(tmp .. "/irmdev/global/sys_script_include/_map.json"), nil)
-eq("too shallow", path.parse(tmp .. "/irmdev/global/MyUtils.script.js"), nil)
+function T.read(p)
+  local fd = io.open(p, "rb")
+  if not fd then return nil end
+  local s = fd:read("*a")
+  fd:close()
+  return s
+end
 
-local fd = assert(io.open(tmp .. "/irmdev/global/sys_script_include/_map.json", "w"))
-fd:write('{"MyUtils": "0123456789abcdef0123456789abcdef"}')
-fd:close()
-eq("sys_id lookup", path.sys_id(info), "0123456789abcdef0123456789abcdef")
+function T.rules(rules)
+  T.rule_gen = (T.rule_gen or 0) + 1
+  for i, r in ipairs(rules) do r.id = T.rule_gen .. "_" .. i end
+  T.write(T.stub .. "/rules.json", vim.json.encode(rules))
+end
 
-eq("dev is safe", path.is_safe_instance("irmdev"), true)
-eq("uat is safe", path.is_safe_instance("acmeuat"), true)
-eq("prod not safe", path.is_safe_instance("irm"), false)
-require("nowsync.config").setup({ root = tmp, safe_instance_patterns = false })
-eq("guard disabled", path.is_safe_instance("irm"), true)
+--- Recorded snu calls whose command line contains `match`.
+function T.calls(match)
+  local out = {}
+  for line in (T.read(T.stub .. "/calls.log") or ""):gmatch("[^\n]+") do
+    local c = vim.json.decode(line)
+    c.line = table.concat(c.args, " ")
+    if not match or c.line:find(match, 1, true) then table.insert(out, c) end
+  end
+  return out
+end
 
-vim.fn.delete(tmp, "rf")
-print(("%d/%d passed"):format(count - failures, count))
-os.exit(failures == 0 and 0 or 1)
+function T.wait(fn, ms) return (vim.wait(ms or 5000, fn, 10)) end
+function T.settle(ms) vim.wait(ms or 150, function() return false end, 10) end
+
+T.ID = ("a"):rep(32)
+T.ID2 = ("b"):rep(32)
+
+--- Fresh workspace, stub and plugin state.
+function T.fresh(opts)
+  if package.loaded["nowsync"] and require("nowsync").teardown then require("nowsync").teardown() end
+  for name in pairs(package.loaded) do
+    if name:match("^nowsync") then package.loaded[name] = nil end
+  end
+  vim.cmd("silent! %bwipeout!")
+  T.root, T.stub = vim.fn.tempname() .. "/ws", vim.fn.tempname()
+  vim.fn.mkdir(T.root, "p")
+  vim.fn.mkdir(T.stub, "p")
+  T.root = vim.uv.fs_realpath(T.root)
+  T.log = T.stub .. "/bridge.log"
+  vim.env.NOWSYNC_STUB_DIR = T.stub
+  T.notes, T.prompts, T.answers, T.picks, T.opened = {}, {}, {}, {}, {}
+  T.rules({})
+  require("nowsync.util").snu_cmd = function() return { vim.v.progpath, "-l", repo .. "/tests/stub_snu.lua" } end
+  require("nowsync").setup(vim.tbl_extend("force", {
+    root = T.root,
+    auto_start_bridge = false,
+    open_on_push = false,
+    monitor_external = false,
+    log_file = T.log,
+  }, opts or {}))
+  return T.root
+end
+
+--- Create a mapped file (sys_id = false: unmapped) and return its path.
+function T.file(rel, content, sys_id)
+  local p = T.root .. "/" .. rel
+  T.write(p, content or "var a;")
+  local inst, scope, tbl, rest = rel:match("^([^/]+)/([^/]+)/([^/]+)/(.+)$")
+  if sys_id ~= false then
+    local map = table.concat({ T.root, inst, scope, tbl, "_map.json" }, "/")
+    local m = vim.json.decode(T.read(map) or "{}")
+    m[rest:match("^([^./]+)")] = sys_id or T.ID
+    T.write(map, vim.json.encode(m))
+  end
+  return p
+end
+
+local only = arg and arg[1]
+for _, f in ipairs(vim.fn.sort(vim.fn.glob(repo .. "/tests/*_spec.lua", true, true))) do
+  T.spec = vim.fs.basename(f):gsub("_spec%.lua$", "")
+  if not only or only == T.spec then
+    local ok, err = xpcall(dofile, debug.traceback, f)
+    if not ok then
+      T.failures, T.count = T.failures + 1, T.count + 1
+      io.stderr:write(("ERROR [%s] %s\n"):format(T.spec, err))
+    end
+  end
+end
+
+vim.fn.delete(base, "rf")
+io.stdout:write(("%d/%d passed\n"):format(T.count - T.failures, T.count))
+os.exit(T.failures == 0 and 0 or 1)

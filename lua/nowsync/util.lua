@@ -6,8 +6,20 @@ function M.notify(msg, level)
   end)
 end
 
+function M.warn(msg) M.notify(msg, vim.log.levels.WARN) end
+function M.error(msg) M.notify(msg, vim.log.levels.ERROR) end
+
 function M.is_windows()
   return vim.fn.has("win32") == 1
+end
+
+--- Optional debug log (config.log_level). Command lines and outcomes only, never file content.
+function M.log(msg)
+  if not require("nowsync.config").options.log_level then return end
+  local fd = io.open(vim.fs.joinpath(vim.fn.stdpath("log"), "nowsync.log"), "a")
+  if not fd then return end
+  fd:write(os.date("%Y-%m-%dT%H:%M:%S ") .. msg .. "\n")
+  fd:close()
 end
 
 --- Command prefix for the SN Utils CLI.
@@ -23,16 +35,34 @@ function M.snu_cmd()
   return { npx, "-y", "@snutils/snu@latest" }
 end
 
+--- Decode JSON that may be preceded by plain diagnostic lines. null becomes nil.
+function M.decode(s)
+  if type(s) ~= "string" then return nil end
+  local opts = { luanil = { object = true, array = true } }
+  local at = 1
+  while at do
+    local ok, val = pcall(vim.json.decode, s:sub(at), opts)
+    if ok and type(val) == "table" then return val end
+    local nl = s:find("\n[%s]*[{%[]", at)
+    at = nl and nl + 1
+  end
+  return nil
+end
+
 --- Run snu with args. cb(ok, decoded_json_or_nil, result) is called on the main loop.
+--- opts: { cwd, stdin = string }
 function M.snu(args, opts, cb)
   opts = opts or {}
   local cmd = M.snu_cmd()
   vim.list_extend(cmd, args)
-  local ok_spawn, err = pcall(vim.system, cmd, { text = true, cwd = opts.cwd }, function(res)
-    local out = res.code == 0 and res.stdout or res.stderr
-    local okj, decoded = pcall(vim.json.decode, out or "")
+  local ok_spawn, err = pcall(vim.system, cmd, { text = true, cwd = opts.cwd, stdin = opts.stdin }, function(res)
+    local ok = res.code == 0
+    local data = M.decode(ok and res.stdout or res.stderr)
     vim.schedule(function()
-      cb(res.code == 0, okj and decoded or nil, res)
+      M.log(("snu %s -> %d %s"):format(table.concat(args, " ", 1, math.min(2, #args)), res.code,
+        type(data) == "table" and data.code or ""))
+      require("nowsync.status").observe(args, ok, data)
+      cb(ok, data, res)
     end)
   end)
   if not ok_spawn then
@@ -42,13 +72,106 @@ function M.snu(args, opts, cb)
   end
 end
 
-function M.read_json(path)
-  local fd = io.open(path, "r")
+function M.read_file(path)
+  local fd = io.open(path, "rb")
   if not fd then return nil end
-  local raw = fd:read("*a")
+  local data = fd:read("*a")
   fd:close()
-  local ok, val = pcall(vim.json.decode, raw)
-  return ok and val or nil
+  return data
 end
+
+--- Write bytes. atomic = write a sibling temp file and rename it into place.
+function M.write_file(path, data, atomic)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local target = atomic and (path .. ".nowsync-" .. vim.uv.os_getpid()) or path
+  local fd, err = io.open(target, "wb")
+  if not fd then return false, err end
+  fd:write(data)
+  fd:close()
+  if atomic then
+    local ok, rerr = vim.uv.fs_rename(target, path)
+    if not ok then
+      os.remove(target)
+      return false, rerr
+    end
+  end
+  return true
+end
+
+function M.read_json(path)
+  return M.decode(M.read_file(path))
+end
+
+--- Pretty-printed one-level JSON object, keys sorted (for _map.json and small state files).
+function M.encode_map(t)
+  local keys = vim.tbl_keys(t)
+  if #keys == 0 then return "{}\n" end
+  table.sort(keys)
+  local lines = {}
+  for _, k in ipairs(keys) do
+    table.insert(lines, ("  %s: %s"):format(vim.json.encode(k), vim.json.encode(t[k])))
+  end
+  return "{\n" .. table.concat(lines, ",\n") .. "\n}\n"
+end
+
+function M.hash(s)
+  local ok, h = pcall(vim.fn.sha256, s)
+  return ok and h or s
+end
+
+--- A single safe path segment (used for every name that comes from outside).
+function M.is_segment(s)
+  return type(s) == "string" and s ~= "" and s ~= "." and s ~= ".." and not s:find("[/\\%z:]")
+    and s:sub(1, 1) ~= "~"
+end
+
+--- Resolve a workspace-relative path from snu output. nil when it escapes the workspace.
+function M.in_root(rel)
+  if type(rel) ~= "string" or rel == "" then return nil end
+  for _, seg in ipairs(vim.split(rel:gsub("\\", "/"), "/")) do
+    if not M.is_segment(seg) then return nil end
+  end
+  local root = require("nowsync.config").options.root
+  local file = root .. "/" .. rel:gsub("\\", "/")
+  local real, real_root = vim.uv.fs_realpath(file), vim.uv.fs_realpath(root)
+  if real and real_root and vim.fs.normalize(real):sub(1, #vim.fs.normalize(real_root) + 1)
+    ~= vim.fs.normalize(real_root) .. "/" then
+    return nil
+  end
+  return file
+end
+
+--- Make a value safe to use as a file name (same visible result as snu's own naming).
+function M.file_name(name)
+  return (name:gsub("[^%w%._%-%+]", ""):gsub("%.", "-"))
+end
+
+--- The loaded buffer showing `file`, or nil. (bufnr() would treat the path as a pattern.)
+function M.buf_for(file)
+  file = vim.fs.normalize(file)
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(b) and vim.fs.normalize(vim.api.nvim_buf_get_name(b)) == file then return b end
+  end
+end
+
+function M.is_modified(file)
+  local b = M.buf_for(file)
+  return b ~= nil and vim.bo[b].modified
+end
+
+--- Re-read a file that changed on disk into its buffer. force also discards unsaved edits.
+function M.reload(file, force)
+  local b = M.buf_for(file)
+  if not b then return end
+  if force and vim.bo[b].modified then
+    vim.api.nvim_buf_call(b, function() vim.cmd("silent edit!") end)
+  else
+    pcall(vim.cmd.checktime, b)
+  end
+end
+
+function M.edit(file) vim.cmd.edit(vim.fn.fnameescape(file)) end
+
+function M.plural(n, word) return ("%d %s%s"):format(n, word, n == 1 and "" or "s") end
 
 return M

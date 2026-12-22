@@ -1,17 +1,18 @@
--- Opens files sent from the browser. The snu bridge logs
+-- Follows the snu bridge log. For every ScriptSync icon click the bridge writes the file and logs
 --   [snu] Saved <relative path> (pushed from <instance>)
--- for every ScriptSync icon click; we poll the log and open the file.
+-- We poll the log, remember the content as the instance version and (open_on_push) open the file.
 -- With several Neovim instances, only the most recently focused one opens it.
 local util = require("nowsync.util")
 
 local M = {}
 
 local poll, offset
+local partial = ""
 local claim_file = vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync-active-pid")
 
 local function cfg() return require("nowsync.config").options end
 
-local function claim()
+function M.claim()
   local fd = io.open(claim_file, "w")
   if fd then
     fd:write(tostring(vim.uv.os_getpid()))
@@ -21,71 +22,95 @@ end
 
 local function pid_alive(pid)
   if not pid then return false end
-  local ok = pcall(vim.uv.kill, pid, 0)
-  return ok
+  local ok, ret = pcall(vim.uv.kill, pid, 0)
+  return ok and ret == 0
 end
 
-local function is_active()
+--- True in the Neovim that was focused last. Only that one opens clicks and queues outside changes.
+function M.is_active()
   local fd = io.open(claim_file, "r")
   if not fd then return true end
   local pid = tonumber(fd:read("*l") or "")
   fd:close()
   if pid == vim.uv.os_getpid() then return true end
   if not pid_alive(pid) then
-    claim()
+    M.claim()
     return true
   end
   return false
 end
 
-local function open(rel)
-  local file = cfg().root .. "/" .. rel
-  if vim.fn.filereadable(file) == 0 then return end
-  local bufnr = vim.fn.bufnr(file)
-  if bufnr ~= -1 and vim.bo[bufnr].modified then
-    util.notify(rel .. " was sent from the browser but you have unsaved changes in it; not reloaded.",
-      vim.log.levels.WARN)
+local function open(rel, file)
+  if util.is_modified(file) then
+    util.warn(rel .. " was sent from the browser but you have unsaved changes in it; not reloaded.")
     return
   end
-  vim.cmd.edit(vim.fn.fnameescape(file))
+  util.edit(file)
   vim.cmd("checktime")
   if cfg().focus_cmd then pcall(vim.system, cfg().focus_cmd) end
 end
 
-local function read_new()
+--- The bridge has already overwritten the file; keep a copy of changes that were never pushed.
+local function rescue(rel, entry, file)
+  if not entry.content or entry.content == util.read_file(file) then return end
+  local copy = vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "backup",
+    os.date("%Y%m%d-%H%M%S-") .. rel:gsub("/", "__"))
+  if util.write_file(copy, entry.content) then
+    util.warn(rel .. " was replaced from the browser. Your unpushed version is in " .. copy)
+  end
+end
+
+local function received(rel)
+  local file = util.in_root(rel)
+  if not file or vim.fn.filereadable(file) == 0 then return end
+  local queue = require("nowsync.queue")
+  local entry = queue.get(file)
+  if entry then rescue(rel, entry, file) end
+  require("nowsync.known").mark(file)
+  if entry and entry.state ~= "syncing" and entry.state ~= "approval" then queue.remove(file) end
+  if cfg().open_on_push and M.is_active() then open(rel, file) end
+end
+
+--- Handle everything the bridge has logged since the last call.
+function M.drain()
   local f = cfg().log_file
   local st = vim.uv.fs_stat(f)
-  if not st then return end
-  if offset == nil or st.size < offset then offset = st.size return end -- first run / log rotated
+  if not st then
+    offset, partial = 0, "" -- created later: read it from the start
+    return
+  end
+  if offset == nil then offset = st.size end
+  if st.size < offset then offset, partial = 0, "" end -- truncated by a bridge restart
   if st.size == offset then return end
   local fd = vim.uv.fs_open(f, "r", 438)
   if not fd then return end
   local data = vim.uv.fs_read(fd, st.size - offset, offset) or ""
   vim.uv.fs_close(fd)
-  offset = st.size
-  if not is_active() then return end
-  for line in data:gmatch("[^\r\n]+") do
+  offset = offset + #data
+  data = partial .. data
+  local complete = data:match("^.*\n") or ""
+  partial = data:sub(#complete + 1)
+  for line in complete:gmatch("[^\r\n]+") do
     local rel = line:match("%[snu%] Saved (.-) %(pushed from ")
-    if rel then
-      vim.schedule(function() open(rel) end)
-    end
+    if rel then received(rel) end
   end
 end
 
 function M.start()
   if poll then return end
-  claim()
-  vim.api.nvim_create_autocmd("FocusGained", {
+  M.claim()
+  vim.api.nvim_create_autocmd({ "FocusGained", "VimResume" }, {
     group = vim.api.nvim_create_augroup("nowsync-watch", { clear = true }),
-    callback = claim,
+    callback = M.claim,
   })
   local st = vim.uv.fs_stat(cfg().log_file)
-  offset = st and st.size or 0
+  offset, partial = st and st.size or 0, ""
   poll = vim.uv.new_timer()
-  poll:start(500, 500, function()
-    local ok = pcall(read_new)
-    if not ok then offset = nil end
-  end)
+  poll:start(500, 500, vim.schedule_wrap(function()
+    if not poll then return end
+    local ok, err = pcall(M.drain)
+    if not ok then util.log("log watcher: " .. tostring(err)) end
+  end))
 end
 
 function M.stop()
