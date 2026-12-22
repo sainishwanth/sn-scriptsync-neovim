@@ -20,6 +20,10 @@ local subcommands = {
   diff = function() require("nowsync.sync").diff(file()) end,
   rename = function(args) require("nowsync.sync").rename(file(), args[1]) end,
   browser = function() require("nowsync.sync").open_in_browser(file()) end,
+  queue = function() require("nowsync.queue_view").open() end,
+  sync = function() require("nowsync.queue").sync_all() end,
+  clear = function() require("nowsync.queue_view").clear() end,
+  pause = function() require("nowsync.queue_view").pause() end,
   start = function() require("nowsync.bridge").start() end,
   stop = function() require("nowsync.bridge").stop() end,
   restart = function() require("nowsync.bridge").restart() end,
@@ -32,6 +36,44 @@ local subcommands = {
     vim.notify("nowsync push on save: " .. (o.push_on_save and "ON" or "OFF"))
   end,
   workspace = function() vim.cmd.edit(vim.fn.fnameescape(require("nowsync.config").options.root)) end,
+  -- records
+  new = function(args) require("nowsync.create").new(args[1], args[2], args[3]) end,
+  create = function(args) require("nowsync.create").create(table.concat(args, " ")) end,
+  scope = function(args) require("nowsync.scope").load(args[1], args[2]) end,
+  ["scope!"] = function(args) require("nowsync.scope").load(args[1], args[2], { empty = true }) end,
+  tree = function(args) require("nowsync.scope").tree(args[1]) end,
+  files = function() require("nowsync.scope").files() end,
+  search = function(args) require("nowsync.tools").search(table.concat(args, " ")) end,
+  switch = function(args) require("nowsync.tools").switch(args[1], table.concat(vim.list_slice(args, 2), " ")) end,
+  -- background scripts
+  bg = function(_, opts) require("nowsync.script").new(opts) end,
+  ["bg!"] = function(_, opts) require("nowsync.script").new(opts, true) end,
+  run = function(_, opts) require("nowsync.script").run(opts) end,
+  output = function() require("nowsync.script").output() end,
+  -- names and typings
+  metadata = function() require("nowsync.metadata").load() end,
+  schema = function(args) require("nowsync.metadata").schema(args[1]) end,
+  snippet = function(args) require("nowsync.tools").snippet(table.concat(args, " ")) end,
+  -- history
+  history = function() require("nowsync.history").open(file()) end,
+  compare = function() require("nowsync.history").compare(file()) end,
+  source = function() require("nowsync.history").source() end,
+  updateset = function(args) require("nowsync.updateset").open(table.concat(args, " ")) end,
+  ["updateset!"] = function() require("nowsync.updateset").compare() end,
+  -- NOW SDK apps
+  sdk = function(args) require("nowsync.sdk").command(args) end,
+  -- the rest
+  screenshot = function(args) require("nowsync.tools").screenshot(args[1]) end,
+  preview = function() require("nowsync.tools").preview() end,
+  agent = function() require("nowsync.tools").agent() end,
+  info = function() require("nowsync.tools").info() end,
+}
+
+-- completion of the second word
+local arguments = {
+  sdk = function() return require("nowsync.sdk").actions end,
+  switch = function() return { "updateset", "application" } end,
+  snippet = function() return vim.tbl_keys(require("nowsync.tools").JELLY) end,
 }
 
 function M.command(opts)
@@ -46,8 +88,15 @@ function M.command(opts)
 end
 
 function M.complete(arglead, cmdline)
-  if cmdline:match("NowSync%s+%S+%s") then return {} end
-  local keys = vim.tbl_keys(subcommands)
+  local sub, rest = cmdline:match("NowSync%s+(%S+)%s+(.*)$")
+  local keys
+  if not sub then
+    keys = vim.tbl_keys(subcommands)
+  elseif arguments[sub] and not rest:find("%s") then
+    keys = vim.list_slice(arguments[sub]())
+  else
+    return {}
+  end
   table.sort(keys)
   return vim.tbl_filter(function(k) return vim.startswith(k, arglead) end, keys)
 end
@@ -99,6 +148,9 @@ function M.setup(opts)
       -- keep the last line exactly as the instance has it
       vim.bo[ev.buf].fixendofline = false
       if o.disable_autoformat then vim.b[ev.buf].autoformat = false end
+      if ev.file:match("%.js$") and vim.bo[ev.buf].completefunc == "" then
+        vim.bo[ev.buf].completefunc = "v:lua.require'nowsync.metadata'.completefunc"
+      end
     end,
   })
 
