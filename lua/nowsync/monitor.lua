@@ -96,6 +96,7 @@ function M.hold() holds = holds + 1 end
 
 function M.release()
   holds = math.max(0, holds - 1)
+  if running and not watchers[cfg().root] and vim.uv.fs_stat(cfg().root) then add_dir(cfg().root) end
   if holds == 0 and next(touched) then poke() end
 end
 

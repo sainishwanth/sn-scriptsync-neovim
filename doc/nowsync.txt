@@ -6,7 +6,13 @@ CONTENTS                                                    *nowsync*
   1. Requirements ............................ |nowsync-requirements|
   2. Setup ................................... |nowsync-setup|
   3. Commands ................................ |nowsync-commands|
-  4. Configuration ........................... |nowsync-config|
+  4. Pending Saves ........................... |nowsync-queue|
+  5. Writing to instances .................... |nowsync-safety|
+  6. Completion .............................. |nowsync-completion|
+  7. NOW SDK apps ............................ |nowsync-sdk|
+  8. Mappings and statusline ................. |nowsync-maps|
+  9. Configuration ........................... |nowsync-config|
+ 10. Limits .................................. |nowsync-limits|
 
 ==============================================================================
 1. REQUIREMENTS                                        *nowsync-requirements*
@@ -15,7 +21,7 @@ CONTENTS                                                    *nowsync*
   - Node.js 20+ and the SN Utils CLI: `npm install -g @snutils/snu`
   - SN Utils browser extension with "sn-scriptsync buttons" enabled
 
-Check with |:checkhealth| nowsync.
+Check with |:checkhealth| nowsync. It makes snu read once from the instance.
 
 ==============================================================================
 2. SETUP                                                     *nowsync-setup*
@@ -27,33 +33,206 @@ tab open. Click the ScriptSync icon next to a script field and the file
 opens in Neovim. Save with :w to push it back.
 
 ==============================================================================
-3. COMMANDS                                               *nowsync-commands*
+3. COMMANDS                                     *nowsync-commands* *:NowSync*
 
-:NowSync push           Push the current file.
-:NowSync push!          Push without the production prompt.
+Saving ~
+:NowSync push           Save and push the current file. push! is the same.
+:NowSync queue          Open Pending Saves, see |nowsync-queue|.
+:NowSync sync           Push everything in the queue, held files included.
+:NowSync clear          Empty the queue; files are kept.
+:NowSync pause          Pause or resume auto-sync (sync_delay).
+:NowSync autopush       Toggle push-on-save.
+
+Records ~
 :NowSync pull {table} [{query}]
                         Pull records (encoded query) and open them.
-:NowSync refresh        Reload the current file from the instance.
+:NowSync refresh        Read the current field from the instance. Asks when
+                        there are local changes.
+:NowSync refresh!       Read every code field of the record.
+:NowSync diff           Compare the current file with the instance.
+:NowSync new {table} {name} [{field}]
+                        Start local files for a new record. Sends nothing.
+:NowSync create [{name}]
+                        Create the record from the current file. Checks that
+                        the name is free in the scope and always asks.
+:NowSync rename {name}  Rename the local files and the _map.json entry.
 :NowSync browser        Open the current record in the browser.
-:NowSync autopush       Toggle push-on-save.
-:NowSync start|stop|restart
+:NowSync search {text}  Code search (SN Utils Pro).
+
+Scope ~
+:NowSync scope [{scope}] [{table},{table}]
+                        Load an application scope. In a file of the global
+                        scope: the application that owns the record. Large
+                        scopes can take longer than snu waits; name tables to
+                        load them in parts.
+:NowSync scope!         Also make files for empty fields.
+:NowSync tree [{scope}] Browse table > record > field.
+:NowSync files          Pick a synced file.
+
+History ~
+:NowSync compare        Compare the current file with the newest completed
+                        update set that differs, else the newest saved version
+                        that differs, else anything that differs.
+:NowSync history        List versions and customer updates. Comparing with one
+                        you choose needs SN Utils Pro or Trial.
+:NowSync updateset [{name}]
+                        List the updates of a set; <CR> compares one with your
+                        local files (Pro).
+:NowSync updateset!     Compare two update sets (Pro).
+:NowSync source         Open the update set or version behind the comparison
+                        in this tab.
+
+Background scripts ~
+:[range]NowSync bg      Copy the lines to a new background script. Not run.
+:[range]NowSync bg!     Same, in the folder of the current scope.
+:NowSync run            Run the current background script. With a range: copy
+                        the lines to a new one first. Always asks. Only the
+                        global scope is possible. Needs the snu permission
+                        `backgroundScripts`.
+:NowSync output         Show the last output.
+
+Session ~
+:NowSync switch updateset|application [{name}]
+                        Switch the browser session. Pushes follow it.
+:NowSync status         Connection, instance and permissions (snu context).
+:NowSync start|stop|restart|toggle
                         Manage the snu bridge.
-:NowSync status         Show connection details (snu context).
+
+Other ~
+:NowSync sdk {action}   See |nowsync-sdk|.
 :NowSync types          Install ServiceNow API types for JS completion.
+:NowSync metadata       Read table and property names, see
+                        |nowsync-completion|.
+:NowSync schema {table} Show the columns of a table.
+:NowSync snippet [{name}]
+                        Insert a Jelly snippet.
+:NowSync screenshot [{url}]
+                        Capture an open page, by default the current record.
+:NowSync preview        Open an address from the widget's _test_urls.txt.
+:NowSync info           Overview, actions and settings in effect.
+:NowSync agent          Copy a short workspace description for AI agents.
 :NowSync workspace      Open the workspace folder.
 
 ==============================================================================
-4. CONFIGURATION                                            *nowsync-config*
+4. PENDING SAVES                                              *nowsync-queue*
+
+The queue holds files that differ from what nowsync last saw on the instance:
+files changed outside Neovim, files written with :wa, and pushes that did not
+succeed.
+
+  pending      changed outside Neovim; sync by hand or with sync_delay
+  held         only you can send it; the reason is shown
+  new          has no record yet, see :NowSync create
+  waiting      another request for the same record is running
+  syncing      sent, no answer yet
+  approval     waiting for you in the SN Utils helper tab
+  changed      an earlier version was saved, the file changed since
+  failed       refused by snu or the instance
+  unconfirmed  may have been saved; check the record
+
+Keys: <CR> open, s sync, S sync all, d remove, D clear, c compare, p pause,
+g? all keys, q close. Fields of one record go in one request, and a record
+never has two requests at the same time.
+
+==============================================================================
+5. WRITING TO INSTANCES                                      *nowsync-safety*
+
+Every command that writes to an instance asks first when the instance name
+does not match `safe_instance_patterns`. The default answer is No. What was on
+disk when you were asked is what is sent.
+
+The sync_delay timer never asks: files of such instances stay held. A failure
+stops the timer until :NowSync pause resumes it. Nothing is sent twice by
+itself after a timeout.
+
+==============================================================================
+6. COMPLETION                                            *nowsync-completion*
+
+:NowSync types gives a JavaScript language server the ServiceNow API.
+
+:NowSync metadata and :NowSync schema {table} collect the names of the
+instance. In synced JavaScript files they complete with |i_CTRL-X_CTRL-U|
+('completefunc') inside these strings: >
+
+    new GlideRecord('           table names
+    gs.getProperty('            property names
+    gr.addQuery('               columns of the closest GlideRecord above,
+                                after :NowSync schema for that table
+<
+==============================================================================
+7. NOW SDK APPS                                                 *nowsync-sdk*
+
+Files of an SDK project (a folder with now.config.json) are never pushed one
+by one. The project must be inside the folder the bridge runs in.
+
+:NowSync sdk status     Project panel (the default).
+:NowSync sdk deploy     Build and install. Confirm in the helper tab. If the
+                        instance has changes, choose Pull first, Overwrite or
+                        Cancel.
+:NowSync sdk pull       Bring instance changes into the source. Changed files
+                        go to the quickfix list. pull! skips the git check
+                        after asking.
+:NowSync sdk preview    List the files a pull would change.
+:NowSync sdk instance [{name}]
+                        Choose the target instance.
+:NowSync sdk open       Open the Now.ID['...'] record on this line.
+
+==============================================================================
+8. MAPPINGS AND STATUSLINE                                     *nowsync-maps*
+
+No keys are mapped by default. Normal mode: >
+
+    <Plug>(nowsync-push)      <Plug>(nowsync-queue)    <Plug>(nowsync-sync)
+    <Plug>(nowsync-refresh)   <Plug>(nowsync-browser)  <Plug>(nowsync-info)
+    <Plug>(nowsync-compare)   <Plug>(nowsync-history)  <Plug>(nowsync-tree)
+    <Plug>(nowsync-files)     <Plug>(nowsync-scope)    <Plug>(nowsync-run)
+    <Plug>(nowsync-scope-all) <Plug>(nowsync-metadata) <Plug>(nowsync-bg)
+    <Plug>(nowsync-sdk-deploy)
+<
+Visual mode: <Plug>(nowsync-bg) and <Plug>(nowsync-run).
+
+`require("nowsync").statusline()` returns the connection and queue counts. It
+asks the local bridge at most once a minute and never the instance.
+
+The User autocommand NowSyncQueue fires when the queue changes.
+
+==============================================================================
+9. CONFIGURATION                                            *nowsync-config*
 
 root                    Workspace folder. Default ~/Documents/sn-scriptsync
 snu_cmd                 CLI command (table). Default: snu, else npx.
 auto_start_bridge       Start `snu serve --detach` on startup. Default true
-push_on_save            Push on :w. Default true
+restart_cmd             Command (table) for :NowSync restart when a service
+                        runs the bridge. Default nil
+push_on_save            true: :w pushes, writes of several files are queued.
+                        "always": every write pushes. false: queue only.
+                        Default true
 safe_instance_patterns  Lua patterns; other instances need confirmation.
                         false disables the prompt.
+monitor_external        Queue files changed outside Neovim. Default true
+sync_delay              Seconds until those are pushed. Default 0: by hand
+exit_timeout            How long quitting waits for a push, in ms.
+                        Default 15000
 open_on_push            Open files sent from the browser. Default true
 focus_cmd               Command run after opening a sent file.
 log_file                Bridge log. Default ~/.sn-scriptsync/snu-bridge.log
-disable_autoformat      Disable format-on-save in synced buffers. Default true
+disable_autoformat      Disable format-on-save and .editorconfig in synced
+                        buffers. Default true
+log_level               true: log snu commands and outcomes, never content,
+                        to stdpath("log")/nowsync.log. Default nil
+
+==============================================================================
+10. LIMITS                                                   *nowsync-limits*
+
+snu has no command for these, so they are not available:
+  - widget and "link app" clicks in the browser (use pull and scope)
+  - live SCSS preview, reloading preview tabs after a save
+  - flow and ATF variables, flow action scripts
+  - background scripts outside the global scope
+  - checking an SDK app for instance changes without deploying, accepting or
+    dismissing single changes
+
+Neovim cannot tell an auto-save of one file from :w. Set push_on_save to false
+if you use an auto-save plugin.
 
  vim:tw=78:ts=8:ft=help:norl:

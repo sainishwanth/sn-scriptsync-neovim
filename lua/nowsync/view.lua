@@ -104,11 +104,4 @@ function M.edit(file)
   require("nowsync.util").edit(file)
 end
 
---- Show plain text in a scratch split.
-function M.text(name, text, ft)
-  local buf = M.open(name, { render = function(add) add(text) end })
-  if ft then vim.bo[buf].filetype = ft end
-  return buf
-end
-
 return M
