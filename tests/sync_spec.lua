@@ -130,6 +130,46 @@ require("nowsync.sync").refresh(f)
 ok("unreadable reported", T.wait(function() return T.noted("could not be read") end))
 eq("unreadable field does not blank the file", T.read(f), "mine")
 
+-- a refresh that can't write the file is reported and keeps the queue entry
+T.fresh()
+f = T.file(SI, "mine")
+T.rules({ { match = "record get", out = { record = { script = "theirs" } } } })
+require("nowsync.queue").add(f)
+T.answers = { 2 }
+local util, real_write = require("nowsync.util"), require("nowsync.util").write_file
+util.write_file = function(p, ...)
+  if p == f then return false, "disk full" end
+  return real_write(p, ...)
+end
+require("nowsync.sync").refresh(f)
+ok("write failure reported", T.wait(function() return T.noted("disk full") end))
+ok("no success message", not T.noted("Refreshed"))
+ok("still queued", require("nowsync.queue").get(f))
+eq("file unchanged", T.read(f), "mine")
+util.write_file = real_write
+if vim.uv.fs_stat("/dev/full") then
+  local wrote = util.write_file("/dev/full", "x")
+  eq("a full disk is not a successful write", wrote, false)
+end
+
+-- refresh! keeps what is typed while the pull runs, and still replaces what the user agreed to drop
+T.fresh()
+f = T.file(SI, "mine")
+local pulled = { match = "pull", delay = 400, write = { [f] = "theirs" },
+  out = { records = { { sys_id = T.ID, files = { { path = SI, action = "updated", field = "script" } } } } } }
+T.rules({ pulled })
+vim.cmd.edit(f)
+require("nowsync.sync").refresh_record(f)
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "typed meanwhile" })
+ok("told about kept edits", T.wait(function() return T.noted("Kept your unsaved edits") end))
+eq("typed text kept", vim.api.nvim_get_current_line(), "typed meanwhile")
+eq("disk has the instance version", T.read(f), "theirs")
+T.notes, T.answers = {}, { 2 }
+require("nowsync.sync").refresh_record(f)
+ok("second refresh done", T.wait(function() return T.noted("Refreshed 1 file") end))
+eq("agreed edits replaced", vim.api.nvim_get_current_line(), "theirs")
+ok("nothing kept", not T.noted("Kept your unsaved edits"))
+
 -- browser URLs
 T.fresh()
 f = T.file("irmdev/x_app/sp_widget/W/css.scss")

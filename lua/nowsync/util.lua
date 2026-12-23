@@ -86,8 +86,12 @@ function M.write_file(path, data, atomic)
   local target = atomic and (path .. ".nowsync-" .. vim.uv.os_getpid()) or path
   local fd, err = io.open(target, "wb")
   if not fd then return false, err end
-  fd:write(data)
-  fd:close()
+  local wrote, werr = fd:write(data)
+  local closed, cerr = fd:close() -- a full disk can show up only here
+  if not wrote or not closed then
+    if atomic then os.remove(target) end
+    return false, werr or cerr
+  end
   if atomic then
     local ok, rerr = vim.uv.fs_rename(target, path)
     if not ok then
