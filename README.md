@@ -21,50 +21,72 @@ ServiceNow tab --(SN Utils helper tab, ws://127.0.0.1:1978)--> snu bridge --> fi
 Neovim :w --> snu record update --> helper tab --> ServiceNow REST (your session)
 ```
 
-## Requirements
+## Quick start
 
-| What | Why |
+You need Neovim 0.10+, Node.js 20+ and the [SN Utils browser extension](https://snutils.com/install)
+(Chrome, Edge, Firefox or Safari).
+
+1. Install the SN Utils CLI: `npm install -g @snutils/snu`
+2. Add the plugin (lazy.nvim) and restart Neovim:
+
+   ```lua
+   {
+     "sainishwanth/sn-scriptsync-neovim",
+     main = "nowsync",
+     lazy = false, -- must register its :w hook before the first save
+     opts = {},
+   }
+   ```
+
+3. Open a script record in ServiceNow and click the ScriptSync (save) icon next to the script field.
+   The first time, SN Utils opens its helper tab in the background and asks you to allow the instance: switch
+   to that tab and approve it.
+
+The script opens in Neovim. Edit it and save with `:w` to write it back. Keep the helper tab open while you work.
+
+The plugin starts the bridge for you, and **you don't need to type `/token`**: the icon opens the helper tab
+and sends your session along.
+
+Neovim has to be running for a click to open the file. On Linux, [`extras/linux`](extras/linux/README.md)
+can open a Neovim window for you when none is running.
+
+### If it doesn't work
+
+Run `:checkhealth nowsync` first.
+
+| Problem | Fix |
 |---|---|
-| Neovim 0.10+ | the plugin |
-| Node.js 20+ | runs `snu`, the SN Utils CLI and bridge |
-| SN Utils browser extension | Chrome, Edge, Firefox or Safari: <https://snutils.com/install> |
-| `snu` (recommended) | `npm install -g @snutils/snu`; without it the plugin falls back to `npx -y @snutils/snu@latest`, which is slower |
+| No icon next to script fields | In the SN Utils settings, turn on **VS Code Integration** (on by default) |
+| Click does nothing in Neovim | Look at the helper tab: it may be waiting for you to allow the instance. Close VS Code if it runs ScriptSync, then `:NowSync restart` |
+| "ServiceNow is not connected" or "session expired" | Click the icon on any script field again, or type `/token` in the SN Utils slash box |
 
-Run `:checkhealth nowsync` to check all of these. Code search, SDK deploy/pull and choosing a version
-to compare need SN Utils Pro or Trial.
+`/token` is useful when you want to connect without opening a script, for example to run `:NowSync pull` after
+the bridge restarted. It also lets SN Utils renew the session by itself for 20 hours, if you allow that.
 
-## Install
+### Notes
 
-lazy.nvim:
-
-```lua
-{
-  "sainishwanth/sn-scriptsync-neovim",
-  main = "nowsync",
-  lazy = false, -- small; must register its :w hook before the first save
-  opts = {
-    -- root = "~/Documents/sn-scriptsync",
-  },
-}
-```
-
-Any other plugin manager: add the repo, then call `require("nowsync").setup({})`.
-
-## First-time setup
-
-1. `npm install -g @snutils/snu`
-2. In the SN Utils extension popup, open Settings and enable **sn-scriptsync buttons**.
-3. Start Neovim. The plugin starts the bridge (`snu serve --detach`) in your workspace folder.
-4. On your instance, type `/token` in the SN Utils slash command box. This opens the helper tab;
-   keep it open.
-5. Open any script record and click the ScriptSync (save) icon next to the field. The file opens
-   in Neovim. Edit it and save with `:w`.
-6. Optional, for ServiceNow API completion: `:NowSync types`, then set up a JS language server
-   (vtsls or ts_ls; LazyVim's `lang.typescript` extra works as is). `:NowSync metadata` adds the
-   table and property names of your instance (`<C-x><C-u>` inside `new GlideRecord('` or
-   `gs.getProperty('`).
+- Other plugin managers: add the repo, then call `require("nowsync").setup({})`.
+- Without a global `snu` the plugin falls back to `npx -y @snutils/snu@latest`, which is slower.
+- Code search, SDK deploy/pull and choosing a version to compare need SN Utils Pro or Trial.
+- For ServiceNow API completion run `:NowSync types` and set up a JS language server (vtsls or ts_ls; LazyVim's
+  `lang.typescript` extra works as is). `:NowSync metadata` adds the table and property names of your instance
+  (`<C-x><C-u>` inside `new GlideRecord('` or `gs.getProperty('`).
 
 ## Commands
+
+The ones you'll use most:
+
+| Command | Action |
+|---|---|
+| `:w` | save and write the script back to the instance |
+| `:NowSync pull <table> [query]` | open records without going through the browser |
+| `:NowSync diff` | compare the current file with the instance |
+| `:NowSync refresh` | read the current field from the instance again |
+| `:NowSync queue` | files waiting to be pushed |
+| `:NowSync status` | connection and instance |
+
+<details>
+<summary>All commands</summary>
 
 | Command | Action |
 |---|---|
@@ -81,7 +103,18 @@ Any other plugin manager: add the repo, then call `require("nowsync").setup({})`
 | `:NowSync create [name]` | create the record from the current file |
 | `:NowSync rename <name>` | rename the local files of a record |
 | `:NowSync browser` | open the current record in the browser |
-| `:NowSync search <text>` | code search (Pro) |
+| `:NowSync search <text> [tables=a,b] [active]` | code search (Pro); optionally in some tables, or active records only |
+| **Any record** | |
+| `:NowSync query <table> [query] [fields=a,b] [limit=n]` | list records; show, edit, delete or pull them from the list |
+| `:NowSync record [<table> <sys_id>]` / `record new <table>` / `record delete` | show and edit a record / create / delete; without arguments the current file's record |
+| `:NowSync batch create\|update <table>` / `batch <id>` | send up to 200 rows from a JSON buffer / show the result of a batch |
+| `:NowSync attachments` / `attach <file>` | list, download, upload, delete / attach a file from the workspace |
+| `:NowSync app new` / `table new` / `table column` | create an application, a table, a column |
+| `:NowSync analyze <type>` / `rest [METHOD] <endpoint>` | how records of a type are built / call a REST endpoint |
+| **Browser** | |
+| `:NowSync form` / `form set <field> <value>` / `form action <name>` | show the open form / fill in a field / press a button |
+| `:NowSync grab` / `go <path>` | pull the record of the open form / open a page of the instance |
+| `:NowSync preview` / `preview!` | open the page of a widget, portal page or UI page / in a tab that reloads after each push |
 | **Scope** | |
 | `:NowSync scope [scope] [tables]` / `scope!` | load an application scope / also make files for empty fields |
 | `:NowSync tree [scope]` / `files` | browse the scope / pick a file |
@@ -95,18 +128,22 @@ Any other plugin manager: add the repo, then call `require("nowsync").setup({})`
 | `:NowSync run` | run the current background script, or the selected lines; always asks |
 | `:NowSync output` | show the last output |
 | **Session** | |
-| `:NowSync switch updateset\|application [name]` | switch what your browser session (and so every push) uses |
+| `:NowSync switch updateset\|application\|domain [name]` | switch what your browser session (and so every push) uses |
 | `:NowSync status` | connection, instance and permission gates |
 | `:NowSync start` / `stop` / `restart` / `toggle` | manage the bridge |
 | **NOW SDK apps** | |
 | `:NowSync sdk status` | project panel |
 | `:NowSync sdk deploy` / `pull` / `pull!` / `preview` | build and install / bring instance changes into the source / without git protection / list what a pull would change |
-| `:NowSync sdk instance [name]` / `open` | choose the target / open the `Now.ID` record under the cursor |
+| `:NowSync sdk check` | records of the app changed on the instance since the last deploy or pull |
+| `:NowSync sdk instance [name]` / `open` / `compare` | choose the target / open the `Now.ID` record on this line / compare it with the last build |
 | **Editing help** | |
-| `:NowSync types` / `metadata` / `schema <table>` | API types / instance names / columns of a table |
+| `:NowSync types` / `metadata` / `schema <table>` / `schema!` | API types / instance names / columns of a table / with choice values |
 | `:NowSync snippet [name]` | insert a Jelly snippet |
-| `:NowSync screenshot [url]` / `preview` | capture a page / open a widget's test page |
-| `:NowSync info` / `agent` / `workspace` | overview and settings / copy a workspace description for AI agents / open the folder |
+| `:NowSync screenshot [url]` | capture a page |
+| `:NowSync info` / `workspace` | overview and settings / open the folder |
+| `:NowSync agent` / `agent install` | copy a workspace description for AI agents / write it to a marked block in AGENTS.md, CLAUDE.md, ... |
+
+</details>
 
 There are no default keys. `<Plug>` maps exist for the common ones, see `:help nowsync-maps`:
 
@@ -136,6 +173,8 @@ require("nowsync").setup({
   focus_cmd = nil,                      -- command to raise the Neovim window after opening a file
   log_file = "~/.sn-scriptsync/snu-bridge.log",
   disable_autoformat = true,            -- no format-on-save or .editorconfig rewriting whole scripts
+  context_menu = true,                  -- NowSync entries in the right-click menu
+  agent_instructions = false,           -- keep the marked block in existing agent files up to date
   log_level = nil,                      -- true: log commands and outcomes (never content)
 })
 ```
@@ -160,6 +199,16 @@ Except for new records, these files are written by SN Utils / snu, not by this p
   acme.service-now.com). `push!` asks too. Create and run always ask. A word like `dev` must be the end of
   the name: `acmedev`, `acme-dev`, `acmedev2` and `dev12345` match, `devonprod` and `dev-acme` don't. For
   other names add the full name, or a Lua pattern such as `"^dev%-acme$"`.
+- **Records, attachments, batches, REST and form commands** ask before every write, on dev instances too.
+  A batch that fails halfway is not undone. The report shows each row, and the buffer keeps only the rows that
+  were surely not written. Rows with an unknown outcome are only in the report: check those on the instance.
+- **After a record, batch, attachment or REST write without an answer** the next prompt for it says that the
+  record may already exist.
+- **Form commands** name the open record in the prompt. Dialogs the page shows are left for you to answer.
+- **Renamed on the instance:** after a pull the plugin offers to rename the local files. Default: No.
+- **Creating a record** asks for mandatory columns that the local files don't hold.
+- **`sdk check`** compares times: the instance's clock against yours. It can't accept single changes; use
+  `sdk pull` and git.
 - **Auto-sync never touches production:** with `sync_delay` above 0, changes for instances that don't
   match `safe_instance_patterns` stay in the queue until you push them.
 - **Saves:** `:w` pushes; `:wa` and other multi-file writes are queued. Neovim can't tell a single
@@ -189,10 +238,10 @@ Except for new records, these files are written by SN Utils / snu, not by this p
 
 - Widget and "link app" clicks in the browser: the bridge ignores them. Use
   `:NowSync pull sp_widget sys_id=<id>` and `:NowSync scope <scope>`.
-- Live SCSS preview and reloading preview tabs after a save.
+- Live SCSS preview while typing. `:NowSync preview!` reloads the page after a push instead.
 - Flow and ATF variables (`variable-*`) and flow action scripts.
 - Background scripts in an application scope; `snu run` always uses global.
-- Checking an SDK app for instance changes without deploying, and accepting or dismissing single changes.
+- Accepting a single instance change into an SDK app; `sdk pull` takes all of them.
 
 ## Tests
 

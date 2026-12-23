@@ -28,9 +28,12 @@ Check with |:checkhealth| nowsync. It makes snu read once from the instance.
 >lua
     require("nowsync").setup({})
 <
-On the instance, type /token in the SN Utils slash box and keep the helper
-tab open. Click the ScriptSync icon next to a script field and the file
-opens in Neovim. Save with :w to push it back.
+Click the ScriptSync icon next to a script field. SN Utils opens its helper
+tab; the first time, allow the instance there. The file opens in Neovim. Save
+with :w to push it back. Keep the helper tab open.
+
+/token is not needed for this. Type it in the SN Utils slash box to connect
+without opening a script, for example after the bridge restarted.
 
 ==============================================================================
 3. COMMANDS                                     *nowsync-commands* *:NowSync*
@@ -58,7 +61,55 @@ Records ~
                         the name is free in the scope and always asks.
 :NowSync rename {name}  Rename the local files and the _map.json entry.
 :NowSync browser        Open the current record in the browser.
-:NowSync search {text}  Code search (SN Utils Pro).
+:NowSync search {text} [tables={a},{b}] [active]
+                        Code search (SN Utils Pro), optionally in some tables
+                        or in active records only.
+
+Any record ~
+Every write below asks first, on dev instances too. Values are edited in a
+JSON buffer: :w sends it, :q! drops it.
+
+:NowSync query {table} [{query}] [fields={a},{b}] [limit={n}]
+                        List records. g? shows the keys.
+:NowSync record [{table} {sys_id}]
+                        Show a record, by default that of the current file.
+:NowSync record new {table}
+                        Create a record; starts with the mandatory columns.
+:NowSync record delete [{table} {sys_id}]
+                        Delete a record. Local files are kept.
+:NowSync batch create|update {table}
+                        Send up to 200 rows. They are checked first. Rows that
+                        were written stay when a later one fails; the buffer
+                        then keeps only rows that were surely not written.
+:NowSync batch {id}     Show the result of a batch.
+:NowSync attachments [{table} {sys_id}]
+                        List, download, upload and delete attachments.
+:NowSync attach {file}  Attach a file to the current record. It must be in the
+                        workspace.
+:NowSync app new [{name}]
+                        Create an application.
+:NowSync table new      Create a table.
+:NowSync table column   Add a column to a table.
+:NowSync analyze {type} Show how records of a type are built.
+:NowSync rest [{method}] {endpoint}
+                        Call a REST endpoint. GET runs at once.
+
+Browser ~
+These use the open tabs of the instance.
+
+:NowSync form           Show the open form.
+:NowSync form set {field} {value}
+                        Fill in a field. Not saved until the form is.
+:NowSync form action {name}
+                        Press a form button, e.g. sysverb_update. The prompt
+                        names the record; answer the page's dialogs yourself.
+:NowSync grab           Pull the record of the open form.
+:NowSync go {path}      Open a page of the instance.
+:NowSync preview        Open the page of a widget, portal page or UI page.
+                        Addresses in a widget's _test_urls.txt come first.
+:NowSync preview!       Same, in a tab that reloads after each push. Only
+                        pages of the instance. A form with unsaved changes is
+                        not reloaded.
 
 Scope ~
 :NowSync scope [{scope}] [{table},{table}]
@@ -93,7 +144,7 @@ Background scripts ~
 :NowSync output         Show the last output.
 
 Session ~
-:NowSync switch updateset|application [{name}]
+:NowSync switch updateset|application|domain [{name}]
                         Switch the browser session. Pushes follow it.
 :NowSync status         Connection, instance and permissions (snu context).
 :NowSync start|stop|restart|toggle
@@ -104,14 +155,16 @@ Other ~
 :NowSync types          Install ServiceNow API types for JS completion.
 :NowSync metadata       Read table and property names, see
                         |nowsync-completion|.
-:NowSync schema {table} Show the columns of a table.
+:NowSync schema {table} Show the columns of a table. schema! adds choices.
 :NowSync snippet [{name}]
                         Insert a Jelly snippet.
 :NowSync screenshot [{url}]
                         Capture an open page, by default the current record.
-:NowSync preview        Open an address from the widget's _test_urls.txt.
 :NowSync info           Overview, actions and settings in effect.
 :NowSync agent          Copy a short workspace description for AI agents.
+:NowSync agent install  Write it to a marked block in the agent files of the
+                        workspace (AGENTS.md, CLAUDE.md, ...). Text outside
+                        the markers is not touched.
 :NowSync workspace      Open the workspace folder.
 
 ==============================================================================
@@ -181,6 +234,9 @@ by one. The project must be inside the folder the bridge runs in.
 :NowSync sdk instance [{name}]
                         Choose the target instance.
 :NowSync sdk open       Open the Now.ID['...'] record on this line.
+:NowSync sdk compare    Compare that record with the last build. Reads only.
+:NowSync sdk check      List records of the app that changed on the instance
+                        after the last deploy or pull. Reads only.
 
 ==============================================================================
 8. MAPPINGS AND STATUSLINE                                     *nowsync-maps*
@@ -192,7 +248,8 @@ No keys are mapped by default. Normal mode: >
     <Plug>(nowsync-compare)   <Plug>(nowsync-history)  <Plug>(nowsync-tree)
     <Plug>(nowsync-files)     <Plug>(nowsync-scope)    <Plug>(nowsync-run)
     <Plug>(nowsync-scope-all) <Plug>(nowsync-metadata) <Plug>(nowsync-bg)
-    <Plug>(nowsync-sdk-deploy)
+    <Plug>(nowsync-sdk-deploy) <Plug>(nowsync-preview) <Plug>(nowsync-form)
+    <Plug>(nowsync-grab)
 <
 Visual mode: <Plug>(nowsync-bg) and <Plug>(nowsync-run).
 
@@ -226,6 +283,9 @@ focus_cmd               Command run after opening a sent file.
 log_file                Bridge log. Default ~/.sn-scriptsync/snu-bridge.log
 disable_autoformat      Disable format-on-save and .editorconfig in synced
                         buffers. Default true
+context_menu            NowSync entries in the right-click menu. Default true
+agent_instructions      Keep the marked block in existing agent files up to
+                        date. Default false
 log_level               true: log snu commands and outcomes, never content,
                         to stdpath("log")/nowsync.log. Default nil
 
@@ -234,11 +294,10 @@ log_level               true: log snu commands and outcomes, never content,
 
 snu has no command for these, so they are not available:
   - widget and "link app" clicks in the browser (use pull and scope)
-  - live SCSS preview, reloading preview tabs after a save
+  - live SCSS preview while typing
   - flow and ATF variables, flow action scripts
   - background scripts outside the global scope
-  - checking an SDK app for instance changes without deploying, accepting or
-    dismissing single changes
+  - accepting a single instance change into an SDK app
 
 Neovim cannot tell an auto-save of one file from :w. Set push_on_save to false
 if you use an auto-save plugin.
