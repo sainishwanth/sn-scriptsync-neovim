@@ -29,6 +29,7 @@ local subcommands = {
   restart = function() require("nowsync.bridge").restart() end,
   toggle = function() require("nowsync.bridge").toggle() end,
   status = function() require("nowsync.bridge").context() end,
+  lint = function() require("nowsync.lint").toggle() end,
   types = function() require("nowsync.types").install() end,
   autopush = function()
     local o = require("nowsync.config").options
@@ -136,6 +137,7 @@ function M.setup(opts)
   local path = require("nowsync.path")
   local group = vim.api.nvim_create_augroup("nowsync", { clear = true })
   local pattern = o.root .. "/*"
+  require("nowsync.lint").setup(group, o.lint)
 
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = group,
@@ -191,6 +193,7 @@ end
 
 --- Stop timers and watchers (used by the tests).
 function M.teardown()
+  require("nowsync.lint").teardown()
   pcall(vim.api.nvim_del_augroup_by_name, "nowsync")
   require("nowsync.monitor").stop()
   require("nowsync.watch").stop()

@@ -156,6 +156,9 @@ Other ~
 :NowSync metadata       Read table and property names, see
                         |nowsync-completion|.
 :NowSync schema {table} Show the columns of a table. schema! adds choices.
+:NowSync lint
+                        Toggle local JavaScript diagnostics for this session.
+                        See |nowsync-lint|.
 :NowSync snippet [{name}]
                         Insert a Jelly snippet.
 :NowSync screenshot [{url}]
@@ -283,11 +286,29 @@ focus_cmd               Command run after opening a sent file.
 log_file                Bridge log. Default ~/.sn-scriptsync/snu-bridge.log
 disable_autoformat      Disable format-on-save and .editorconfig in synced
                         buffers. Default true
+lint                    Local hints and warnings in synced JavaScript files.
+                        Default true. Set false to disable or turn off rules
+                        by code, e.g. lint = { ["debug-log"] = false }.
 context_menu            NowSync entries in the right-click menu. Default true
 agent_instructions      Keep the marked block in existing agent files up to
                         date. Default false
 log_level               true: log snu commands and outcomes, never content,
                         to stdpath("log")/nowsync.log. Default nil
+
+Local JavaScript checks                                        *nowsync-lint*
+
+Checks run after a pause in editing and never block saves. They use the
+JavaScript Tree-sitter parser if available, otherwise a tokenizer.
+
+  current-update   current.update() in a business rule
+  row-count        getRowCount() alone where GlideAggregate could count
+  sys-id           Hardcoded 32-digit hexadecimal string
+  loop-query       GlideRecord query() or get() in a loop
+  debug-log        gs.log(), gs.print() or console.log()
+  client-sync      Client getXMLWait() or new GlideRecord()
+
+Put // nowsync-ignore on the same or previous line to suppress all rules.
+Add a code to suppress one rule, e.g. // nowsync-ignore loop-query.
 
 ==============================================================================
 10. LIMITS                                                   *nowsync-limits*
