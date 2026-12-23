@@ -78,8 +78,9 @@ end
 
 --- :wq pushes too: finish what was started, then keep the rest for the next session.
 function M.on_exit()
-  M.settle(true)
   local queue = require("nowsync.queue")
+  queue.exiting = true
+  M.settle(true)
   if queue.busy() then vim.wait(cfg().exit_timeout, function() return not queue.busy() end, 20) end
   queue.persist()
 end

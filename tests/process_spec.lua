@@ -24,15 +24,29 @@ eq("loads and quits cleanly", { res.code, (res.stderr:gsub("checkhealth: [^\n]*"
 
 T.fresh()
 f = T.file("irmdev/global/sys_script_include/A.script.js", "a")
-T.rules({ { match = "record update", delay = 500 } })
+require("nowsync.known").synced(f)
+T.rules({ { match = "record get", out = { record = { script = "a" } } }, { match = "record update", delay = 500 } })
 res = child({ "edit " .. f, "call setline(1, 'b')", "wq" })
 eq(":wq waits for the push", #T.calls("record update"), 1)
 eq(":wq pushed the new text", T.calls("record update")[1].stdin, "b")
 
+-- The child sees a baseline saved by another Neovim and exits without a conflict dialog.
+T.fresh()
+f = T.file("irmdev/global/sys_script_include/A.script.js", "a")
+require("nowsync.known").synced(f)
+T.rules({ { match = "record get", out = { record = { script = "other" } } } })
+res = child({ "edit " .. f, "call setline(1, 'b')", "wq" })
+eq(":wq exits without writing over a conflict", { res.code, #T.calls("record update") }, { 0, 0 })
+require("nowsync.queue").restore()
+local held = require("nowsync.queue").get(f)
+ok(":wq restores the conflict reason", held and held.held and held.reason:find("Conflict"))
+
 -- not pushed: kept for the next session
 T.fresh()
 f = T.file("irmdev/global/sys_script_include/A.script.js", "a")
-T.rules({ { match = "record update", err = { code = "E_ACL", error = "no" } } })
+require("nowsync.known").synced(f, nil, "old")
+T.rules({ { match = "record get", out = { record = { script = "old" } } },
+  { match = "record update", err = { code = "E_ACL", error = "no" } } })
 child({ "edit " .. f, "wq" })
 T.settle()
 require("nowsync.queue").restore()
@@ -44,6 +58,8 @@ ok("the user is told", T.wait(function() return T.noted("earlier session") end))
 local function press_guard(key)
   T.fresh()
   local file = T.file("irm/global/sys_script_include/A.script.js", "a")
+  require("nowsync.known").synced(file, nil, "old")
+  T.rules({ { match = "record get", out = { record = { script = "old" } } } })
   T.write(T.stub .. "/keys.lua", ([[
     vim.opt.rtp:prepend(%q)
     vim.opt.swapfile = false

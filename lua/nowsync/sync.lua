@@ -167,7 +167,7 @@ end
 
 local function store(file, value)
   util.write_file(file, value)
-  known.synced(file, util.hash(value))
+  known.synced(file, util.hash(value), value)
   queue().remove(file)
   util.reload(file, true)
 end

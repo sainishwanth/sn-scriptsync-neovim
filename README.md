@@ -164,6 +164,7 @@ require("nowsync").setup({
   auto_start_bridge = true,
   restart_cmd = nil,                    -- e.g. { "systemctl", "--user", "restart", "snu-bridge" }
   push_on_save = true,                  -- true: :w pushes, :wa queues; "always": both push; false: queue only
+  conflict_check = true,                -- check instance fields before pushing existing records
   -- writes ask for confirmation unless the instance name ends in one of these (digits may follow)
   safe_instance_patterns = { "dev", "uat", "test", "qa", "sbx", "sandbox", "stg", "staging", "pdi" },
   monitor_external = true,              -- queue files changed outside Neovim
@@ -214,6 +215,14 @@ Except for new records, these files are written by SN Utils / snu, not by this p
 - **Saves:** `:w` pushes; `:wa` and other multi-file writes are queued. Neovim can't tell a single
   auto-save from `:w`, so set `push_on_save = false` if you use an auto-save plugin. `:w other/path` pushes
   the file that was written, not the one the buffer belongs to.
+- **Conflict check:** Before a push (including `push!`), nowsync reads the fields and skips any already
+  up to date. If the instance changed or the previous value is unknown and the texts differ, choose
+  Cancel, Show diff or Overwrite; until then the file stays in the queue. Overwrite checks again.
+  Files pulled before this check existed ask once. Failed reads stay queued.
+  Auto-sync, multi-file sync and exit hold conflicts without asking. Use `s` on a file in `:NowSync queue`.
+  Only hashes are saved in `stdpath("state")/nowsync/known`. Comparisons ignore CRLF vs LF and one
+  final newline. Another edit can still land between the last read and the write.
+  Set `conflict_check = false` to disable the check.
 - **"Not confirmed":** the write may have happened, but the answer was lost, or it didn't include the saved
   value, or the value differed. Check the record; nothing is retried by itself. One field is checked with a
   separate read. Several fields of a record go in one request and are checked against its answer only.

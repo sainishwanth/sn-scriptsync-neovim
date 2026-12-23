@@ -24,7 +24,7 @@ local function idle()
 end
 
 -- a browser click over a failed :w keeps a copy of the unpushed text
-T.fresh({ open_on_push = true })
+T.fresh({ conflict_check = false, open_on_push = true })
 require("nowsync.watch").drain()
 local f = T.file(SI .. "A.script.js", "server")
 T.rules({ { match = "record update", err = { code = "E_ACL", error = "no" } } })
@@ -48,7 +48,7 @@ click(SI .. "A.script.js", "browser 2")
 eq("both copies kept", #backups(), 2)
 
 -- a click while the push is still running
-T.fresh({ open_on_push = true })
+T.fresh({ conflict_check = false, open_on_push = true })
 require("nowsync.watch").drain()
 f = T.file(SI .. "A.script.js", "in flight")
 T.rules({ { match = "record update", delay = 200 } })
@@ -58,7 +58,7 @@ ok("copy of text that is being sent", vim.tbl_contains(backups(), "in flight"))
 idle()
 
 -- :w other/path is about the file that was written, not the buffer's own file
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file(SI .. "A.script.js", "A on disk")
 local b = T.file(SI .. "B.script.js", "B on disk", T.ID2)
 vim.cmd.edit(f)
@@ -134,7 +134,7 @@ local function saved(file)
   local all = require("nowsync.util").read_json(state) or {}
   return all[file] ~= nil
 end
-T.fresh()
+T.fresh({ conflict_check = false })
 T.settle(50)
 local q = require("nowsync.queue")
 f = T.file(SI .. "A.script.js", "1")
@@ -233,7 +233,7 @@ for name, out in pairs({
   ["other field"] = { success = true, persisted = { name = "x" } },
   ["other value"] = { success = true, verified = true, persisted = { script = "y" } },
 }) do
-  T.fresh()
+  T.fresh({ conflict_check = false })
   f = T.file(SI .. "A.script.js", "x")
   T.rules({ { match = "record update", out = out } })
   require("nowsync.queue").sync({ f })
@@ -249,7 +249,7 @@ for name, out in pairs({
   ["snu 0.6.9, several fields"] = { success = true, awaited = true, fields = { "script" }, persisted = { script = "x" }, warnings = {} },
   ["value objects"] = { success = true, persisted = { script = { value = "x", display_value = "X" } } },
 }) do
-  T.fresh()
+  T.fresh({ conflict_check = false })
   f = T.file(SI .. "A.script.js", "x")
   T.rules({ { match = "record update", out = out } })
   require("nowsync.queue").sync({ f })

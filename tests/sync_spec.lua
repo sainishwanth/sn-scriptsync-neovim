@@ -3,7 +3,7 @@ local eq, ok = T.eq, T.ok
 local SI = "irmdev/global/sys_script_include/MyUtils.script.js"
 
 -- final newline is preserved both ways
-T.fresh()
+T.fresh({ conflict_check = false })
 local f = T.file(SI, "var a = 1;")
 vim.cmd.edit(f)
 vim.cmd("silent write")
@@ -24,7 +24,7 @@ T.settle()
 eq("no push for non-record files", #T.calls(), 0)
 
 -- two quick saves to one record never overlap and end on the latest content
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file(SI, "one")
 T.rules({ { match = "record update", delay = 250, once = true } })
 vim.cmd.edit(f)
@@ -44,7 +44,7 @@ eq("last content", c[2].stdin, "three")
 ok("pushes do not overlap", c[2].t0 >= c[1].t1)
 
 -- E_VERIFY_FAILED is unconfirmed, not failed, and not retried
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file(SI)
 T.rules({ { match = "record update",
   err = 'reconnected to bridge\n{"status":"error","code":"E_VERIFY_FAILED","error":"mismatch","details":null}' } })
@@ -57,7 +57,7 @@ eq("no retry", #T.calls("record update"), 1)
 eq("kept as unconfirmed", require("nowsync.queue").get(f).state, "unconfirmed")
 
 -- review: poll for the result, never resend
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file(SI)
 T.rules({
   { match = "record update", err = { code = "E_REVIEW_PENDING", error = "wait", details = { reviewId = "rev_1" } } },
@@ -72,7 +72,7 @@ end))
 eq("write sent once", #T.calls("record update"), 1)
 
 -- production prompt
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file("irm/global/sys_script_include/MyUtils.script.js")
 require("nowsync.sync").push(f)
 T.settle()
@@ -87,7 +87,7 @@ require("nowsync.sync").push(f)
 ok("pushed after yes", T.wait(function() return #T.calls("record update") == 1 end))
 
 -- the confirmed snapshot is what gets sent, even if the file changes behind the prompt
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file("irm/global/sys_script_include/MyUtils.script.js", "confirmed")
 local real = vim.fn.confirm
 vim.fn.confirm = function() T.write(f, "sneaky") return 2 end

@@ -229,8 +229,8 @@ local function run_step(run, result)
 end
 
 --- Finish one request. outcome: { state = "ok"|"failed"|"held"|"unconfirmed", text, code }
-local function settle(key, batch, outcome)
-  inflight[key] = nil
+local function settle(key, batch, outcome, partial)
+  if not partial then inflight[key] = nil end
   local labels, quiet, pushed = {}, batch[1].sent.run.quiet, nil
   for _, e in ipairs(batch) do
     local sent = e.sent
@@ -238,7 +238,7 @@ local function settle(key, batch, outcome)
     run_step(sent.run, outcome.state == "ok" and "ok" or "bad")
     table.insert(labels, path.label(e.info))
     if outcome.state == "ok" then
-      known.synced(e.file, sent.hash)
+      known.synced(e.file, sent.hash, sent.content, sent.sys_id)
       pushed = pushed or { e.info, sent.sys_id, e.file }
     end
     if entries[e.file] == e then -- otherwise the queue was cleared meanwhile
@@ -276,6 +276,8 @@ local function settle(key, batch, outcome)
   if outcome.state == "ok" then
     if not quiet then util.notify(("Pushed %s -> %s%s"):format(what, inst, outcome.text or "")) end
     if pushed then require("nowsync.browser").pushed(unpack(pushed)) end
+  elseif outcome.check then
+    if not quiet then util.warn(what .. ": " .. outcome.text .. " See :NowSync queue.") end
   else
     M.paused = M.paused or (tonumber(cfg().sync_delay) or 0) > 0
     if outcome.state == "held" then
@@ -287,7 +289,7 @@ local function settle(key, batch, outcome)
       util.error(("Push failed%s: %s: %s"):format(outcome.code and " (" .. outcome.code .. ")" or "", what, outcome.text))
     end
   end
-  dispatch()
+  if not partial then dispatch() end
   M.arm()
   changed()
 end
@@ -317,12 +319,8 @@ local function verify(data, batch)
   return { state = "ok", text = text }
 end
 
-local function send(key, batch)
-  local info, sys_id = batch[1].info, batch[1].job.sys_id
-  inflight[key] = true
-  for _, e in ipairs(batch) do
-    e.sent, e.job, e.state, e.reason, e.held = e.job, nil, "syncing", nil, nil
-  end
+local function write(key, batch)
+  local info, sys_id = batch[1].info, batch[1].sent.sys_id
   local args, stdin
   if #batch == 1 then
     args, stdin = { "record", "update", info.table, sys_id, info.field }, batch[1].sent.content
@@ -348,6 +346,45 @@ local function send(key, batch)
   end)
 end
 
+local function interactive(e)
+  return e.sent.run.interactive and entries[e.file] == e and not M.exiting
+end
+
+local function send(key, batch)
+  inflight[key] = true
+  for _, e in ipairs(batch) do
+    e.sent, e.job, e.state, e.reason, e.held = e.job, nil, "syncing", nil, nil
+  end
+  if not cfg().conflict_check then return write(key, batch) end
+  require("nowsync.conflict").check(batch, function(outcomes)
+    -- Keep the record locked until all fields have settled or gone into the write.
+    local pending = {}
+    for _, e in ipairs(batch) do
+      if entries[e.file] ~= e then
+        outcomes[e] = { state = "held", check = true, text = "Queue cleared" }
+      end
+      local outcome = outcomes[e]
+      if outcome then
+        local ask = outcome.conflict and interactive(e)
+        settle(key, { e }, outcome, true)
+        if ask then
+          -- held first: closing Neovim or ignoring the question leaves the file safely in the queue
+          vim.schedule(function()
+            require("nowsync.conflict").ask(e, outcome, function(version)
+              if entries[e.file] == e and e.state == "held" then M.sync({ e.file }, { approved = version }) end
+            end)
+          end)
+        end
+      else
+        table.insert(pending, e)
+      end
+    end
+    if #pending > 0 then return write(key, pending) end
+    inflight[key] = nil
+    dispatch()
+  end)
+end
+
 dispatch = function()
   local groups = {}
   for _, e in ipairs(M.list()) do
@@ -363,7 +400,8 @@ dispatch = function()
 end
 
 --- Send files. The content is read now, before any prompt, and exactly that content is sent.
---- opts: { auto = called by the timer; never prompts and skips instances that would need one }
+--- opts: { auto = called by the timer; never prompts and skips instances that would need one,
+---         approved = instance version the user agreed to overwrite }
 --- @return boolean true when something was accepted for sending
 function M.sync(files, opts)
   opts = opts or {}
@@ -405,7 +443,8 @@ function M.sync(files, opts)
             table.insert(order, info.instance)
           end
           table.insert(by_instance[info.instance],
-            { file = file, info = info, sys_id = sys_id, content = content, hash = util.hash(content) })
+            { file = file, info = info, sys_id = sys_id, content = content, hash = util.hash(content),
+              approved = opts.approved })
         elseif entries[file] then
           entries[file] = nil -- same content under a second file name
         end
@@ -413,6 +452,7 @@ function M.sync(files, opts)
     end
   end
 
+  local run = { left = 0, ok = 0, bad = 0, quiet = #files > 1, interactive = #files == 1 and not opts.auto }
   local accepted = false
   for _, inst in ipairs(order) do
     local jobs = by_instance[inst]
@@ -429,9 +469,7 @@ function M.sync(files, opts)
       if not opts.auto then util.warn("Not pushed (saved locally only).") end
     else
       accepted = true
-      local keys = {}
-      for _, j in ipairs(jobs) do keys[record_key(j.info, j.sys_id)] = true end
-      local run = { left = #jobs, ok = 0, bad = 0, quiet = vim.tbl_count(keys) > 1 }
+      run.left = run.left + #jobs
       for _, j in ipairs(jobs) do
         j.run = run
         local e = entries[j.file] or { file = j.file }

@@ -242,7 +242,7 @@ ok("foreign address refused", T.wait(function() return T.noted("not on irmdev") 
 eq("one page opened", #T.calls("browser nav"), 1)
 
 -- preview tab reloads after a push, without discarding unsaved forms
-T.fresh()
+T.fresh({ conflict_check = false })
 f = T.file("irmdev/global/sp_widget/W/script.js", "a")
 T.write(T.root .. "/irmdev/global/sp_widget/W/_test_urls.txt", "/sp?id=a\n\nhttps://other.example/b\n")
 vim.cmd.edit(f)

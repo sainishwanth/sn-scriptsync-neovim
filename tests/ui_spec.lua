@@ -12,7 +12,7 @@ local function on(text)
 end
 
 -- queue keys
-T.fresh({ sync_delay = 60 })
+T.fresh({ conflict_check = false, sync_delay = 60 })
 local a, b = T.file(D .. "A.script.js", "a"), T.file(D .. "B.script.js", "b", T.ID2)
 local queue = require("nowsync.queue")
 queue.add(a)

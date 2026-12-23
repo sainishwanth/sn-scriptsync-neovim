@@ -103,6 +103,19 @@ function M.drain()
   end
 end
 
+--- A helper may start Neovim for a click that is already in the log. If that click is the last thing logged and
+--- the file was not touched since, the file is what the instance had.
+local function launched_by_click(st)
+  local fd = st and vim.uv.fs_open(cfg().log_file, "r", 438)
+  if not fd then return end
+  local tail = vim.uv.fs_read(fd, 4096, math.max(0, st.size - 4096)) or ""
+  vim.uv.fs_close(fd)
+  local rel = vim.trim(tail):match("[^\r\n]*$"):match("%[snu%] Saved (.-) %(pushed from ")
+  local file = rel and util.in_root(rel)
+  local fst = file and vim.uv.fs_stat(file)
+  if fst and math.abs(st.mtime.sec - fst.mtime.sec) <= 2 then require("nowsync.known").synced(file) end
+end
+
 function M.start()
   if poll then return end
   M.claim()
@@ -112,6 +125,7 @@ function M.start()
   })
   local st = vim.uv.fs_stat(cfg().log_file)
   offset, partial = st and st.size or 0, ""
+  launched_by_click(st)
   poll = vim.uv.new_timer()
   poll:start(500, 500, vim.schedule_wrap(function()
     if not poll then return end

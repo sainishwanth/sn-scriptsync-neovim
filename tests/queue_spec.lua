@@ -3,7 +3,7 @@ local eq, ok = T.eq, T.ok
 local D = "irmdev/global/sys_script_include/"
 
 -- :wa queues, :w pushes
-T.fresh()
+T.fresh({ conflict_check = false })
 local q = require("nowsync.queue")
 local a, b = T.file(D .. "A.script.js", "a", T.ID), T.file(D .. "B.script.js", "b", T.ID2)
 for _, f in ipairs({ a, b }) do
@@ -30,7 +30,7 @@ for line, all in pairs({ ["w"] = false, ["wq"] = false, ["wqa"] = true, ["xa"] =
 end
 
 -- the queue view: sync all groups fields of one record into one request
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 local css = T.file("irmdev/x_app/sp_widget/W/css.scss", "body{}")
 local tpl = T.file("irmdev/x_app/sp_widget/W/template.html", "<b/>")
@@ -48,7 +48,7 @@ ok("view redraws", T.wait(function()
 end))
 
 -- a batch whose read-back differs is not confirmed
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 css, tpl = T.file("irmdev/x_app/sp_widget/W/css.scss", "body{}"), T.file("irmdev/x_app/sp_widget/W/template.html", "<b/>")
 T.rules({ { match = "update-batch", out = { success = true, persisted = { css = "", template = "<b/>" } } } })
@@ -57,7 +57,7 @@ ok("mismatch noticed", T.wait(function() return T.noted("not confirmed") end))
 eq("kept", q.get(css).state, "unconfirmed")
 
 -- one prompt per instance, not per file
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 a, b = T.file("irm/global/sys_script_include/A.script.js", "a", T.ID), T.file("irm/global/sys_script_include/B.script.js", "b", T.ID2)
 T.answers = { 2 }
@@ -68,7 +68,7 @@ ok("both sent", T.wait(function() return #T.calls("record update") == 2 end))
 eq("one prompt", #T.prompts, 1)
 
 -- remove is refused in flight; answers after a clear are ignored
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 a = T.file(D .. "A.script.js")
 T.rules({ { match = "record update", delay = 200, err = { code = "E_ACL", error = "no" } } })
@@ -80,7 +80,7 @@ T.settle()
 eq("cleared stays empty", #q.list(), 0)
 
 -- an edit made during a push stays queued
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 a = T.file(D .. "A.script.js", "1")
 T.rules({ { match = "record update", delay = 150 } })
@@ -89,7 +89,7 @@ T.write(a, "2")
 ok("kept as changed", T.wait(function() return q.get(a) and q.get(a).state == "changed" end))
 
 -- disconnected: nothing was sent, file is held
-T.fresh()
+T.fresh({ conflict_check = false })
 q = require("nowsync.queue")
 a = T.file(D .. "A.script.js", "1")
 T.rules({ { match = "record update", err = { code = "E_BROWSER_DISCONNECTED", error = "x", details = { guidance = { "g" } } } } })
@@ -114,7 +114,7 @@ eq("a cleared queue stays cleared", q.get(a), nil)
 
 -- outside changes
 local function monitored(opts)
-  T.fresh({ auto_start_bridge = false })
+  T.fresh({ conflict_check = false, auto_start_bridge = false })
   local dir = {
     dev = T.file(D .. "A.script.js", "1"),
     prod = T.file("irm/global/sys_script_include/P.script.js", "1"),
