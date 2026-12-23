@@ -75,6 +75,35 @@ function M.confirm_overwrite(prefix, files)
     .. table.concat(names, "\n") .. "\nContinue?", "&No\n&Yes", 1) == 2
 end
 
+local asked = {} -- sys_id .. new name -> true: a rename is offered once per session
+
+--- snu keeps the local name of a record that was renamed on the instance. Offer to follow the new name.
+function M.offer_renames(records)
+  local list, lines = {}, {}
+  for _, r in ipairs(records or {}) do
+    local file = r.files and r.files[1] and util.in_root(r.files[1].path)
+    local info = file and path.parse(file)
+    local id = path.valid_id(r.sys_id)
+    if info and id and not info.sys_id and type(r.name) == "string" and r.name ~= id then
+      local want = util.file_name(vim.trim(r.name))
+      -- snu adds this suffix when two records have the same name
+      local twin = want .. "-" .. (id:sub(1, 2) .. id:sub(-2)):upper()
+      local key = id .. want
+      if want ~= "" and info.name ~= want and info.name ~= twin and not asked[key] then
+        asked[key] = true
+        table.insert(list, { file = file, name = want })
+        table.insert(lines, ("%s/%s -> %s"):format(info.table, info.name, want))
+      end
+    end
+  end
+  if #list == 0 then return end
+  vim.schedule(function()
+    local shown = table.concat(vim.list_slice(lines, 1, 10), "\n") .. (#lines > 10 and "\n..." or "")
+    if vim.fn.confirm("Renamed on the instance. Rename the local files too?\n" .. shown, "&No\n&Yes", 1) ~= 2 then return end
+    for _, r in ipairs(list) do M.rename(r.file, r.name) end
+  end)
+end
+
 --- Run a snu command that writes workspace files, with the file monitor held until it is finished.
 function M.run_pull(args, cb)
   local monitor = require("nowsync.monitor")
@@ -110,6 +139,7 @@ function M.pull(tbl, query, opts)
       for _, f in ipairs(files) do
         if not util.is_modified(f) then queue().remove(f) end
       end
+      M.offer_renames(recs)
       if opts.on_done then return opts.on_done(files, skipped, data) end
       for i, f in ipairs(files) do
         if i <= 20 then util.edit(f) end

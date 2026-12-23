@@ -404,7 +404,7 @@ function M.status()
       render = function(add)
         local p = M.describe(project)
         add(("%s  %s  %s"):format(p.name, p.scope, p.version or ""), nil, "Title")
-        view.hint(add, "<CR> open  D deploy  P pull  p preview  i instance")
+        view.hint(add, "<CR> open  D deploy  P pull  p preview  c check  i instance")
         if p.problem then add("Problem: " .. p.problem, nil, "DiagnosticError") end
         add("Folder       " .. project)
         add("SDK          " .. (p.sdk or "not installed"))
@@ -425,7 +425,6 @@ function M.status()
         for _, tbl in ipairs(types) do
           for _, r in ipairs(records[tbl]) do add(("  %-28s %s"):format(tbl, r.name), { tbl = tbl, id = r.id, inst = target(p) }) end
         end
-        add("Changes made on the instance can only be seen when a deploy reports them; snu has no command to check.", nil, "Comment")
       end,
       keys = {
         ["<CR>"] = { function(it)
@@ -437,6 +436,7 @@ function M.status()
         D = { function() vim.cmd.close() M.deploy(project) end, "deploy" },
         P = { function() vim.cmd.close() M.pull(false, project) end, "pull" },
         p = { function() vim.cmd.close() M.preview(project) end, "preview a pull" },
+        c = { function() M.check(project) end, "list changes made on the instance" },
         i = { function() M.choose(project, nil, function() view.refresh("sdk") end) end, "choose the instance" },
         R = { function() view.refresh("sdk") end, "redraw" },
       },
@@ -444,8 +444,114 @@ function M.status()
   end)
 end
 
---- Open the record defined under the cursor (a Now.ID['...'] key) from the last build.
-function M.open_record()
+-- changes on the instance --------------------------------------------------------------------------
+
+local function dismissed_file() return vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "sdk-dismissed.json") end
+
+local function plain(v)
+  if type(v) == "table" then v = v.value end
+  return v == nil and "" or tostring(v):gsub("\r\n", "\n")
+end
+
+--- Table name and sys_id come from the instance or a generated file, and go into paths, addresses and arguments.
+local function is_record(tbl, id)
+  if type(tbl) == "string" and tbl:match("^[%w_]+$") and path.valid_id(id) then return true end
+  util.warn("Not a table name and sys_id: " .. tostring(tbl) .. " " .. tostring(id))
+  return false
+end
+
+--- One record on the instance against the last build. Reads only.
+function M.compare_record(project, inst, tbl, id)
+  if not is_record(tbl, id) then return end
+  local file = ("%s/dist/app/update/%s_%s.xml"):format(project, tbl, id)
+  local text = util.read_file(file)
+  if not text then return util.warn("This record is not in the last build of the app.") end
+  local mine, err = require("nowsync.xml").record_fields(text, tbl, id)
+  if not mine then return util.warn("The build file can't be read: " .. err) end
+  util.snu({ "record", "get", tbl, id, "--instance", inst, "--json" }, {}, function(ok, data, res)
+    if not ok then return errors.notify("Reading the record", data, res) end
+    local theirs = type(data) == "table" and type(data.record) == "table" and data.record or {}
+    local names = {}
+    for k, v in pairs(mine) do
+      -- a field that did not come back may be hidden by an ACL; that is not a difference
+      if v and not k:match("^sys_") and theirs[k] ~= nil and plain(v) ~= plain(theirs[k]) then table.insert(names, k) end
+    end
+    table.sort(names)
+    if #names == 0 then return util.notify("No difference between the last build and " .. inst .. ".") end
+    view.open("sdk-compare", {
+      render = function(add)
+        add(("%s %s: last build and %s differ"):format(tbl, mine.name or mine.sys_name or id, inst), nil, "Title")
+        view.hint(add, "<CR> compare the field")
+        for _, k in ipairs(names) do add("  " .. k, { field = k }) end
+      end,
+      keys = { ["<CR>"] = { function(it)
+        if it then
+          require("nowsync.diff").texts(plain(theirs[it.field]), plain(mine[it.field]), inst .. " " .. it.field,
+            "build " .. it.field, "text")
+        end
+      end, "compare the field" } },
+    })
+  end)
+end
+
+--- Records of the app that changed on the instance after the last deploy or pull. Reads only.
+function M.check(dir)
+  local function go(project)
+    local p = M.describe(project)
+    local inst = target(p)
+    local function since(mark, at) return mark and mark.instance == inst and epoch(mark[at]) or nil end
+    local t = math.max(since(p.deployed, "deployedAt") or 0, since(p.pulled, "pulledAt") or 0)
+    if t == 0 then return util.warn(p.name .. " was never deployed to or pulled from " .. (inst or "an instance") .. " here.") end
+    if not p.scope:match("^%w[%w_]*$") then return util.warn("now.config.json has no usable scope.") end
+    -- a day earlier: the instance reads times in a query in the user's time zone
+    local query = ("sys_scope.scope=%s^sys_updated_on>=%s^ORDERBYDESCsys_updated_on"):format(p.scope,
+      os.date("!%Y-%m-%d %H:%M:%S", t - 86400))
+    util.snu({ "query", "sys_metadata", query, "--fields", "sys_id,sys_class_name,sys_name,sys_updated_on,sys_updated_by",
+      "--limit", "500", "--no-links", "--instance", inst, "--json" }, {}, function(ok, data, res)
+      if not ok then return errors.notify("Checking for changes", data, res) end
+      local key = project .. "|" .. inst .. "|"
+      local rows = vim.tbl_filter(function(r)
+        local at = epoch((plain(r.sys_updated_on):gsub(" ", "T")))
+        return path.valid_id(r.sys_id) and at and at > t
+      end, type(data) == "table" and data.records or {})
+      view.open("sdk-check", {
+        render = function(add)
+          local hidden = util.read_json(dismissed_file()) or {}
+          local left = vim.tbl_filter(function(r) return hidden[key .. r.sys_id] ~= plain(r.sys_updated_on) end, rows)
+          add(("%s on %s: %s since %s"):format(p.name, inst, util.plural(#left, "change"), when(t)), nil, "Title")
+          view.hint(add, "<CR> open  c compare with the build  d hide  P pull")
+          if type(data) == "table" and data.more then add("Only the newest 500 records were read.", nil, "DiagnosticWarn") end
+          for _, r in ipairs(left) do
+            add(("  %-28s %-40s %s  %s"):format(plain(r.sys_class_name), plain(r.sys_name), plain(r.sys_updated_on),
+              plain(r.sys_updated_by)), r)
+          end
+          add("Times are the instance's (UTC). A computer clock that is off by minutes can hide or add records.", nil, "Comment")
+        end,
+        keys = {
+          ["<CR>"] = { function(r)
+            if not r or not is_record(plain(r.sys_class_name), r.sys_id) then return end
+            vim.ui.open(("%s/%s.do?sys_id=%s"):format(instance.url(inst), plain(r.sys_class_name), r.sys_id))
+          end, "open the record" },
+          c = { function(r) if r then M.compare_record(project, inst, plain(r.sys_class_name), r.sys_id) end end,
+            "compare with the last build" },
+          d = { function(r)
+            if not r then return end
+            local hidden = util.read_json(dismissed_file()) or {}
+            hidden[key .. r.sys_id] = plain(r.sys_updated_on)
+            util.write_file(dismissed_file(), util.encode_map(hidden), true)
+            view.refresh("sdk-check")
+          end, "hide until it changes again" },
+          P = { function() vim.cmd.close() M.pull(false, project) end, "pull the changes into the source" },
+          R = { function() M.check(project) end, "check again" },
+        },
+      })
+    end)
+  end
+  if dir then go(dir) else M.project(go) end
+end
+
+--- cb(project, inst, table, sys_id) for the Now.ID['...'] key on the current line, from the last build.
+local function record_here(cb)
   local line = vim.api.nvim_get_current_line()
   local key = line:match("Now%.ID%[%s*['\"]([^'\"]+)['\"]")
   if not key then return util.warn("No Now.ID['...'] on this line.") end
@@ -457,10 +563,12 @@ function M.open_record()
     local block = at and text:sub(at):match("{.-}") or ""
     local tbl, id = block:match("table%s*:%s*['\"]([%w_]+)['\"]"), block:match("id%s*:%s*['\"](%x+)['\"]")
     if not tbl or not id then return util.warn(("'%s' is not in the generated keys.ts; build the app first."):format(key)) end
-    with_target(p, function(inst)
-      vim.ui.open(("%s/%s.do?sys_id=%s"):format(instance.url(inst), tbl, id))
-    end)
+    with_target(p, function(inst) cb(project, inst, tbl, id) end)
   end)
+end
+
+function M.open_record()
+  record_here(function(_, inst, tbl, id) vim.ui.open(("%s/%s.do?sys_id=%s"):format(instance.url(inst), tbl, id)) end)
 end
 
 local ACTIONS = {
@@ -469,6 +577,8 @@ local ACTIONS = {
   ["pull!"] = function() M.pull(true) end,
   preview = function() M.preview() end,
   status = function() M.status() end,
+  check = function() M.check() end,
+  compare = function() record_here(M.compare_record) end,
   open = function() M.open_record() end,
   instance = function(args) M.project(function(p) M.choose(p, args[2]) end) end,
 }

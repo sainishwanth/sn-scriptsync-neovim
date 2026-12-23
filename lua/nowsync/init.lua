@@ -43,8 +43,23 @@ local subcommands = {
   ["scope!"] = function(args) require("nowsync.scope").load(args[1], args[2], { empty = true }) end,
   tree = function(args) require("nowsync.scope").tree(args[1]) end,
   files = function() require("nowsync.scope").files() end,
-  search = function(args) require("nowsync.tools").search(table.concat(args, " ")) end,
+  search = function(args) require("nowsync.tools").search(args) end,
   switch = function(args) require("nowsync.tools").switch(args[1], table.concat(vim.list_slice(args, 2), " ")) end,
+  query = function(args) require("nowsync.records").query(args) end,
+  record = function(args) require("nowsync.records").command(args) end,
+  batch = function(args) require("nowsync.records").batch(args) end,
+  attachments = function(args) require("nowsync.records").attachments_command(args) end,
+  attach = function(args) require("nowsync.records").attach(table.concat(args, " ")) end,
+  app = function(args) require("nowsync.records").app_command(args) end,
+  table = function(args) require("nowsync.records").table_command(args) end,
+  analyze = function(args) require("nowsync.records").analyze(args[1], args[2]) end,
+  rest = function(args) require("nowsync.records").rest(args) end,
+  -- the browser
+  form = function(args) require("nowsync.browser").command(args) end,
+  grab = function() require("nowsync.browser").grab() end,
+  go = function(args) require("nowsync.browser").go(args[1]) end,
+  preview = function() require("nowsync.browser").preview() end,
+  ["preview!"] = function() require("nowsync.browser").preview(true) end,
   -- background scripts
   bg = function(_, opts) require("nowsync.script").new(opts) end,
   ["bg!"] = function(_, opts) require("nowsync.script").new(opts, true) end,
@@ -53,6 +68,7 @@ local subcommands = {
   -- names and typings
   metadata = function() require("nowsync.metadata").load() end,
   schema = function(args) require("nowsync.metadata").schema(args[1]) end,
+  ["schema!"] = function(args) require("nowsync.metadata").schema(args[1], true) end,
   snippet = function(args) require("nowsync.tools").snippet(table.concat(args, " ")) end,
   -- history
   history = function() require("nowsync.history").open(file()) end,
@@ -64,15 +80,24 @@ local subcommands = {
   sdk = function(args) require("nowsync.sdk").command(args) end,
   -- the rest
   screenshot = function(args) require("nowsync.tools").screenshot(args[1]) end,
-  preview = function() require("nowsync.tools").preview() end,
-  agent = function() require("nowsync.tools").agent() end,
+  agent = function(args)
+    if args[1] == "install" then return require("nowsync.agent").install(true) end
+    require("nowsync.agent").copy()
+  end,
   info = function() require("nowsync.tools").info() end,
 }
 
 -- completion of the second word
 local arguments = {
   sdk = function() return require("nowsync.sdk").actions end,
-  switch = function() return { "updateset", "application" } end,
+  switch = function() return { "updateset", "application", "domain" } end,
+  record = function() return { "new", "delete" } end,
+  batch = function() return { "create", "update" } end,
+  app = function() return { "new" } end,
+  table = function() return { "new", "column" } end,
+  form = function() return { "set", "action" } end,
+  analyze = function() return { "table", "catalog_item" } end,
+  agent = function() return { "install" } end,
   snippet = function() return vim.tbl_keys(require("nowsync.tools").JELLY) end,
 }
 
@@ -159,6 +184,8 @@ function M.setup(opts)
   end
   if o.open_on_push then require("nowsync.watch").start() end
   if o.monitor_external then vim.schedule(function() require("nowsync.monitor").start() end) end
+  if o.context_menu then require("nowsync.menu").setup(group) end
+  if o.agent_instructions then vim.schedule(function() require("nowsync.agent").install() end) end
   vim.schedule(function() require("nowsync.queue").restore() end)
 end
 
@@ -169,6 +196,8 @@ function M.teardown()
   require("nowsync.watch").stop()
   require("nowsync.queue").teardown()
   require("nowsync.save").teardown()
+  require("nowsync.browser").teardown()
+  require("nowsync.menu").clear()
 end
 
 return M

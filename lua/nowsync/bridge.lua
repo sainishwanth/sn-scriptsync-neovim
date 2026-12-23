@@ -54,13 +54,14 @@ end
 function M.restart()
   local cmd = cfg().restart_cmd
   if cmd then
-    vim.system(cmd, { text = true }, function(res)
+    local ok, err = pcall(vim.system, cmd, { text = true }, function(res)
       if res.code == 0 then
         util.notify("Bridge restarted. Type /token on the instance to reconnect.")
       else
         util.error("Restart failed: " .. vim.trim(res.stderr or ""))
       end
     end)
+    if not ok then util.error("Restart failed: " .. tostring(err)) end
     return
   end
   util.snu({ "stop" }, {}, function()

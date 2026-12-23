@@ -10,7 +10,7 @@ local t0 = vim.uv.hrtime()
 local function has(flag) return vim.tbl_contains(args, flag) end
 
 local stdin
-if (line:match("^record update") or line:match("^run")) and not has("--file") then stdin = io.read("*a") or "" end
+if (line:match("^record update") or line:match("^record create%-many") or line:match("^run")) and not has("--file") then stdin = io.read("*a") or "" end
 
 local function slurp(p)
   local fd = io.open(p, "rb")

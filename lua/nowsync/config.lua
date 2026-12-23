@@ -35,6 +35,11 @@ M.defaults = {
   -- Disable autoformat (LazyVim / conform) and .editorconfig in synced buffers so saves don't rewrite
   -- whole scripts.
   disable_autoformat = true,
+  -- Add a NowSync entry to the right-click menu of synced files.
+  context_menu = true,
+  -- Keep a marked block with workspace rules up to date in the agent files (AGENTS.md, CLAUDE.md, ...) that
+  -- already exist in `root`. :NowSync agent install does it once.
+  agent_instructions = false,
   -- Set to true to log snu commands and outcomes (never content) to stdpath("log")/nowsync.log.
   log_level = nil,
 }

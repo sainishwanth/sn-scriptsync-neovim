@@ -46,7 +46,7 @@ function M.parse(path, root)
     if seg:match("^[._]") then return nil end -- _map.json, _test_urls.txt, .snu, ...
   end
   local inst, scope, tbl, rest = rel:match("^([^/]+)/([^/]+)/([^/]+)/(.+)$")
-  if not rest or M.NOT_INSTANCES[inst] or scope == "agent" then return nil end
+  if not rest or M.NOT_INSTANCES[inst] or scope == "agent" or scope == "attachments" then return nil end
   if M.sdk_project(path) then return nil, "This file belongs to a NOW SDK app; use :NowSync sdk deploy." end
   if M.NOT_TABLES[tbl] then return nil, M.NOT_TABLES[tbl] end
 

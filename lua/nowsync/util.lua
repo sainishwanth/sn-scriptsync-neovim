@@ -114,6 +114,25 @@ function M.encode_map(t)
   return "{\n" .. table.concat(lines, ",\n") .. "\n}\n"
 end
 
+--- Indented JSON, keys sorted.
+function M.pretty(v, indent)
+  indent = indent or ""
+  if type(v) ~= "table" then return vim.json.encode(v) end
+  local inner, out = indent .. "  ", {}
+  local list = vim.islist(v) and (#v > 0 or getmetatable(v) == nil)
+  if not next(v) then return list and "[]" or "{}" end
+  if list then
+    for _, x in ipairs(v) do table.insert(out, inner .. M.pretty(x, inner)) end
+  else
+    local keys = vim.tbl_keys(v)
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, k in ipairs(keys) do
+      table.insert(out, ("%s%s: %s"):format(inner, vim.json.encode(tostring(k)), M.pretty(v[k], inner)))
+    end
+  end
+  return (list and "[\n" or "{\n") .. table.concat(out, ",\n") .. "\n" .. indent .. (list and "]" or "}")
+end
+
 function M.hash(s)
   local ok, h = pcall(vim.fn.sha256, s)
   return ok and h or s

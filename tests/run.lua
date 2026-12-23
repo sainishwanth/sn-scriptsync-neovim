@@ -39,6 +39,10 @@ vim.ui.select = function(items, opts, cb)
   end
   cb(nil)
 end
+vim.ui.input = function(opts, cb)
+  table.insert(T.prompts, opts and opts.prompt or "")
+  cb(table.remove(T.inputs, 1))
+end
 vim.ui.open = function(url) table.insert(T.opened, url) end
 
 function T.noted(text)
@@ -93,13 +97,14 @@ function T.fresh(opts)
     if name:match("^nowsync") then package.loaded[name] = nil end
   end
   vim.cmd("silent! %bwipeout!")
+  while vim.fn.getcharstr(0) ~= "" do end -- keys a snippet of the last spec left behind
   T.root, T.stub = vim.fn.tempname() .. "/ws", vim.fn.tempname()
   vim.fn.mkdir(T.root, "p")
   vim.fn.mkdir(T.stub, "p")
   T.root = vim.uv.fs_realpath(T.root)
   T.log = T.stub .. "/bridge.log"
   vim.env.NOWSYNC_STUB_DIR = T.stub
-  T.notes, T.prompts, T.answers, T.picks, T.opened = {}, {}, {}, {}, {}
+  T.notes, T.prompts, T.answers, T.picks, T.opened, T.inputs = {}, {}, {}, {}, {}, {}
   T.rules({})
   require("nowsync.util").snu_cmd = function() return { vim.v.progpath, "-l", repo .. "/tests/stub_snu.lua" } end
   require("nowsync").setup(vim.tbl_extend("force", {

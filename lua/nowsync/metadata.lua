@@ -81,10 +81,13 @@ function M.load()
 end
 
 --- Show a table's columns and keep them for field completion.
-function M.schema(tbl)
+--- choices = also read and list the values of choice columns.
+function M.schema(tbl, choices)
   if not tbl or not tbl:match("^[%w_]+$") then return util.warn("Usage: :NowSync schema <table>") end
   require("nowsync.instance").require(function(inst)
-    util.snu({ "schema", tbl, "--instance", inst, "--json" }, {}, function(ok, cols, res)
+    local args = { "schema", tbl, "--instance", inst, "--json" }
+    if choices then table.insert(args, "--choices") end
+    util.snu(args, {}, function(ok, cols, res)
       if not ok then return errors.notify("Schema", cols, res) end
       cols = type(cols) == "table" and (vim.islist(cols) and cols or cols.columns or cols.fields) or {}
       table.sort(cols, function(a, b) return tostring(a.name) < tostring(b.name) end)
@@ -114,6 +117,9 @@ function M.schema(tbl)
             if f.maxLength then table.insert(flags, "max " .. tostring(f.maxLength)) end
             add(("%-32s %-20s %-28s %s"):format(f.name, tostring(f.type or f.internalType or "?")
               .. (f.reference and ":" .. tostring(f.reference) or ""), tostring(f.label or ""), table.concat(flags, ", ")), f)
+            for _, ch in ipairs(choices and type(f.choices) == "table" and f.choices or {}) do
+              add(("    %s = %s"):format(tostring(ch.value or ""), tostring(ch.label or "")), f, "Comment")
+            end
           end
         end,
         keys = { y = { function(f) if f then vim.fn.setreg('"', f.name) end end, "copy the column name" } },

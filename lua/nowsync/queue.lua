@@ -231,13 +231,16 @@ end
 --- Finish one request. outcome: { state = "ok"|"failed"|"held"|"unconfirmed", text, code }
 local function settle(key, batch, outcome)
   inflight[key] = nil
-  local labels, quiet = {}, batch[1].sent.run.quiet
+  local labels, quiet, pushed = {}, batch[1].sent.run.quiet, nil
   for _, e in ipairs(batch) do
     local sent = e.sent
     e.sent = nil
     run_step(sent.run, outcome.state == "ok" and "ok" or "bad")
     table.insert(labels, path.label(e.info))
-    if outcome.state == "ok" then known.synced(e.file, sent.hash) end
+    if outcome.state == "ok" then
+      known.synced(e.file, sent.hash)
+      pushed = pushed or { e.info, sent.sys_id, e.file }
+    end
     if entries[e.file] == e then -- otherwise the queue was cleared meanwhile
       if outcome.state == "ok" then
         if e.job and e.job.hash == sent.hash then
@@ -272,6 +275,7 @@ local function settle(key, batch, outcome)
   local inst = batch[1].info.instance
   if outcome.state == "ok" then
     if not quiet then util.notify(("Pushed %s -> %s%s"):format(what, inst, outcome.text or "")) end
+    if pushed then require("nowsync.browser").pushed(unpack(pushed)) end
   else
     M.paused = M.paused or (tonumber(cfg().sync_delay) or 0) > 0
     if outcome.state == "held" then

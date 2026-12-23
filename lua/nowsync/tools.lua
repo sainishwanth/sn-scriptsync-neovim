@@ -1,5 +1,5 @@
--- Smaller commands: code search, screenshot, preview, update set / application switch, agent text,
--- Jelly snippets and the info view.
+-- Smaller commands: code search, screenshot, update set / application / domain switch, Jelly snippets
+-- and the info view.
 local util = require("nowsync.util")
 local path = require("nowsync.path")
 local errors = require("nowsync.errors")
@@ -13,11 +13,25 @@ local function cfg() return require("nowsync.config").options end
 
 -- search (SN Utils Pro) ----------------------------------------------------------------------------
 
-function M.search(term)
-  if not term or term == "" then return util.warn("Usage: :NowSync search <text>") end
+--- :NowSync search <text> [tables=a,b] [active]
+function M.search(args)
+  local extra = {}
+  args = vim.list_slice(args)
+  if #args > 1 and args[#args] == "active" then
+    table.remove(args)
+    table.insert(extra, "--active-only")
+  end
+  local tables = #args > 1 and args[#args]:match("^tables=([%w_,]+)$")
+  if tables then
+    table.remove(args)
+    extra = vim.list_extend({ "--tables", tables }, extra)
+  end
+  local term = table.concat(args, " ")
+  if term == "" then return util.warn("Usage: :NowSync search <text> [tables=a,b] [active]") end
   if vim.startswith(term, "-") then return util.warn("The search text can't start with '-'.") end
   instance.require(function(inst)
-    util.snu({ "search", term, "--limit", "50", "--instance", inst, "--json" }, {}, function(ok, data, res)
+    local call = vim.list_extend({ "search", term, "--limit", "50" }, extra)
+    util.snu(vim.list_extend(call, { "--instance", inst, "--json" }), {}, function(ok, data, res)
       if not ok then return errors.notify("Search", data, res) end
       local results = type(data) == "table" and data.results or {}
       view.open("search", {
@@ -83,35 +97,20 @@ function M.screenshot(url)
   end)
 end
 
---- Open a page from the widget's _test_urls.txt.
-function M.preview()
-  local file = vim.api.nvim_buf_get_name(0)
-  local list = util.read_file(vim.fs.dirname(file) .. "/_test_urls.txt")
-  local inst = path.context(file).instance
-  local urls = {}
-  for line in (list or ""):gmatch("[^\r\n]+") do
-    line = vim.trim(line)
-    if line:match("^/") and inst then line = instance.url(inst) .. line end
-    if line:match("^https?://") then table.insert(urls, line) end
-  end
-  if #urls == 0 then return util.warn("No addresses in _test_urls.txt next to this file.") end
-  if #urls == 1 then return vim.ui.open(urls[1]) end
-  vim.ui.select(urls, { prompt = "Preview" }, function(u) if u then vim.ui.open(u) end end)
-end
-
 -- update set and application -----------------------------------------------------------------------
 
 local KINDS = {
   updateset = { table = "sys_update_set", query = "state=in progress^ORDERBYname", label = "update set",
     fields = "sys_id,name,application.scope" },
   application = { table = "sys_scope", query = "ORDERBYname", label = "application", fields = "sys_id,name,scope" },
+  domain = { table = "domain", query = "ORDERBYname", label = "domain", fields = "sys_id,name" },
 }
 KINDS.app = KINDS.application
 
---- Change the update set or application of the browser session. Pushes follow this selection.
+--- Change the update set, application or domain of the browser session. Pushes follow this selection.
 function M.switch(kind, filter)
   local k = KINDS[kind or ""]
-  if not k then return util.warn("Usage: :NowSync switch updateset|application [name]") end
+  if not k then return util.warn("Usage: :NowSync switch updateset|application|domain [name]") end
   if filter and filter:find("^", 1, true) then return util.warn("The name can't contain ^.") end
   instance.require(function(inst)
     local query = (filter and filter ~= "") and ("nameLIKE" .. filter .. "^" .. k.query) or k.query
@@ -130,7 +129,7 @@ function M.switch(kind, filter)
         }, function(r)
           if not r or not path.valid_id(r.sys_id) then return end
           if not guard.confirm(inst, ("Switch the %s to %s"):format(k.label, r.name), { on = true }) then return end
-          errors.run_reviewed("The switch", { "switch", k == KINDS.updateset and "updateset" or "application", r.sys_id,
+          errors.run_reviewed("The switch", { "switch", kind == "app" and "application" or kind, r.sys_id,
             "--no-reload", "--instance", inst, "--json" }, {}, function(done, d2, r2)
             if not done then return errors.notify("Switch", d2, r2, { write = true }) end
             util.notify(("Now using %s '%s' on %s. Reload open browser pages to see it there."):format(k.label, r.name, inst))
@@ -138,23 +137,6 @@ function M.switch(kind, filter)
         end)
       end)
   end)
-end
-
--- agent text ---------------------------------------------------------------------------------------
-
-function M.agent()
-  local text = table.concat({
-    "ServiceNow workspace: " .. cfg().root,
-    "Files: <instance>/<scope>/<table>/<name>.<field>.<ext>; widgets, UI pages and headers/footers use a folder per record.",
-    "<table>/_map.json maps names to sys_ids; do not edit it, and leave files starting with _ alone.",
-    "Use the `snu` command line tool for the instance. Run `snu discover --json` first to see what is allowed.",
-    "Always pass --instance <instance folder name>. MCP clients can be set up with `snu setup`.",
-    "If a command answers E_REVIEW_PENDING, wait with `snu review result <id>`; never send it again or work around it.",
-    "Files you change here appear in the user's Neovim queue; the user decides when they are pushed.",
-  }, "\n")
-  vim.fn.setreg('"', text)
-  pcall(vim.fn.setreg, "+", text)
-  util.notify("Copied a short workspace description for AI agents.")
 end
 
 -- Jelly snippets -----------------------------------------------------------------------------------

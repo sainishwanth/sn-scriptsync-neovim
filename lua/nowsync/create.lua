@@ -94,6 +94,35 @@ local function find_record(info, name, cb)
   end)
 end
 
+--- Defaults from <table>/structure.json, a column cache other SN Utils tools may have written.
+local function cached_defaults(info)
+  local out = {}
+  local s = util.read_json(vim.fs.dirname(info.map) .. "/structure.json")
+  for name, col in pairs(type(s) == "table" and type(s.columns) == "table" and s.columns or {}) do
+    out[name] = require("nowsync.records").literal_default(type(col) == "table" and (col.default_value or col.default))
+  end
+  return out
+end
+
+--- Ask for the mandatory columns the local files don't hold. cb(values), or cb(nil) when the user stops.
+local function ask_mandatory(info, fields, cb)
+  require("nowsync.records").mandatory(info.instance, info.table, function(names, defaults)
+    defaults = vim.tbl_extend("force", defaults, cached_defaults(info))
+    names = vim.tbl_filter(function(n) return n ~= "name" and not fields[n] end, names)
+    local values = {}
+    local function ask(i)
+      local n = names[i]
+      if not n then return cb(values) end
+      vim.ui.input({ prompt = n .. " (mandatory): ", default = defaults[n] }, function(v)
+        if v == nil then return cb(nil) end
+        if v ~= "" then values[n] = v end -- the instance decides whether it accepts an empty one
+        ask(i + 1)
+      end)
+    end
+    ask(1)
+  end)
+end
+
 --- Add name -> sys_id to _map.json. Re-read first: the bridge writes this file too.
 function M.map(info, sys_id)
   local map = util.read_json(info.map) or {}
@@ -133,46 +162,52 @@ function M.create(name)
       return util.warn(("%s '%s' already exists in %s on %s. Pull it with :NowSync pull %s sys_id=%s"):format(info.table,
         name, info.scope, info.instance, info.table, tostring(rec.sys_id)))
     end
-    if not guard.confirm(info.instance, ("Create %s '%s' in scope %s"):format(info.table, name, info.scope),
-      { always = true, on = true }) then
-      finish()
-      return util.warn("Not created.")
-    end
+    ask_mandatory(info, fields, function(values)
+      if not values then
+        finish()
+        return util.warn("Not created.")
+      end
+      if not guard.confirm(info.instance, ("Create %s '%s' in scope %s"):format(info.table, name, info.scope),
+        { always = true, on = true }) then
+        finish()
+        return util.warn("Not created.")
+      end
 
-    local body = {}
-    for f, v in pairs(fields) do body[f] = v.content end
-    local tmp = vim.fn.tempname() .. ".json"
-    util.write_file(tmp, vim.json.encode(body))
-    errors.run_reviewed("Creating " .. name, { "artifact", "create", info.table, name, "--file", tmp, "--scope", info.scope,
-      "--instance", info.instance, "--json" }, {}, function(created, data, cres)
-      os.remove(tmp)
-      finish()
-      if not created then
-        local e = errors.notify("Create", data, cres, { write = true })
-        if e.state == "unconfirmed" then util.warn("Running :NowSync create again checks first whether it exists.") end
-        return
-      end
-      local function done(id)
-        id = path.valid_id(id)
-        if not id then
-          return util.warn("Created, but no sys_id came back. Get it with :NowSync pull " .. info.table .. " name=" .. name)
+      local body = values
+      for f, v in pairs(fields) do body[f] = v.content end
+      local tmp = vim.fn.tempname() .. ".json"
+      util.write_file(tmp, vim.json.encode(body))
+      errors.run_reviewed("Creating " .. name, { "artifact", "create", info.table, name, "--file", tmp, "--scope", info.scope,
+        "--instance", info.instance, "--json" }, {}, function(created, data, cres)
+        os.remove(tmp)
+        finish()
+        if not created then
+          local e = errors.notify("Create", data, cres, { write = true })
+          if e.state == "unconfirmed" then util.warn("Running :NowSync create again checks first whether it exists.") end
+          return
         end
-        if not M.map(info, id) then
-          return util.error("Created as " .. id .. ", but _map.json already uses this name for another record.")
-        end
-        local queue = require("nowsync.queue")
-        for _, v in pairs(fields) do
-          queue.remove(v.file)
-          known.synced(v.file, util.hash(v.content))
-          if util.read_file(v.file) ~= v.content then
-            queue.add(v.file, { held = true, reason = "changed while the record was being created" })
+        local function done(id)
+          id = path.valid_id(id)
+          if not id then
+            return util.warn("Created, but no sys_id came back. Get it with :NowSync pull " .. info.table .. " name=" .. name)
           end
+          if not M.map(info, id) then
+            return util.error("Created as " .. id .. ", but _map.json already uses this name for another record.")
+          end
+          local queue = require("nowsync.queue")
+          for _, v in pairs(fields) do
+            queue.remove(v.file)
+            known.synced(v.file, util.hash(v.content))
+            if util.read_file(v.file) ~= v.content then
+              queue.add(v.file, { held = true, reason = "changed while the record was being created" })
+            end
+          end
+          util.notify(("Created %s '%s' on %s"):format(info.table, name, info.instance))
         end
-        util.notify(("Created %s '%s' on %s"):format(info.table, name, info.instance))
-      end
-      local id = type(data) == "table" and (data.sys_id or (type(data.record) == "table" and data.record.sys_id))
-      if id then return done(id) end
-      find_record(info, name, function(found, r) done(found and r and r.sys_id) end)
+        local id = type(data) == "table" and (data.sys_id or (type(data.record) == "table" and data.record.sys_id))
+        if id then return done(id) end
+        find_record(info, name, function(found, r) done(found and r and r.sys_id) end)
+      end)
     end)
   end)
 end

@@ -83,6 +83,7 @@ function M.open_field(inst, tbl, sys_id, field, on_open)
       util.reload(f, vim.tbl_contains(risky, f)) -- edits made since the question are not discarded
       if not util.is_modified(f) then require("nowsync.queue").remove(f) end
     end
+    sync.offer_renames(data and data.records)
     if files[1] then return show(files[1]) end
     util.warn(#skipped > 0 and "The field is empty on the instance." or "Nothing to open: no code field came back.")
   end)
@@ -159,6 +160,7 @@ local function pull(inst, app, folder, opts)
     util.write_file(cache_file(inst, folder), vim.json.encode({ empties = empties }))
     pcall(vim.cmd.checktime)
     report(data, inst, opts.title or app)
+    sync.offer_renames(records)
     view.refresh("tree")
   end)
 end
