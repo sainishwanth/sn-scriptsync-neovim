@@ -52,14 +52,55 @@ function M.stop()
 end
 
 function M.restart()
+  local cmd = cfg().restart_cmd
+  if cmd then
+    local ok, err = pcall(vim.system, cmd, { text = true }, function(res)
+      if res.code == 0 then
+        util.notify("Bridge restarted. Type /token on the instance to reconnect.")
+      else
+        util.error("Restart failed: " .. vim.trim(res.stderr or ""))
+      end
+    end)
+    if not ok then util.error("Restart failed: " .. tostring(err)) end
+    return
+  end
   util.snu({ "stop" }, {}, function()
     vim.defer_fn(function() M.start() end, 500)
   end)
 end
 
+function M.toggle()
+  M.status(function(running)
+    if running then M.stop() else M.start() end
+  end)
+end
+
+--- Connection details. This makes snu read once from the instance, so it only runs on request.
 function M.context()
-  util.snu({ "context" }, {}, function(_, _, res)
-    util.notify((res.stdout or "") .. (res.stderr or ""))
+  util.snu({ "context", "--json" }, {}, function(ok, ctx, res)
+    if not ok or not ctx then
+      return util.error(vim.trim((res.stdout or "") .. (res.stderr or "")))
+    end
+    require("nowsync.instance").remember(ctx)
+    local auth, helper = ctx.auth or {}, ctx.helper or {}
+    local lines = {
+      ctx.serviceNowReady and "Connected" or ("Not connected: " .. (ctx.message or "?")),
+      "Instance: " .. (auth.instance or ctx.defaultInstance or "-") .. (auth.origin and " (" .. auth.origin .. ")" or ""),
+      "Helper:   " .. (helper.tier or "-"),
+    }
+    local names = vim.tbl_map(function(i) return i.name end, ctx.instances or {})
+    if #names > 0 then table.insert(lines, "Known:    " .. table.concat(names, ", ")) end
+    for _, src in ipairs({ { "gates", "Bridge gate  " }, { "instanceGates", "Instance gate" } }) do
+      local gates = ctx[src[1]] or {}
+      local keys = vim.tbl_keys(gates)
+      table.sort(keys)
+      for _, k in ipairs(keys) do
+        local v = gates[k]
+        table.insert(lines, ("%s %s: %s"):format(src[2], k, type(v) == "table" and vim.inspect(v):gsub("%s+", " ") or tostring(v)))
+      end
+    end
+    for _, w in ipairs(ctx.warnings or {}) do table.insert(lines, "Warning: " .. tostring(w)) end
+    util.notify(table.concat(lines, "\n"))
   end)
 end
 
