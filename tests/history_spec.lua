@@ -125,6 +125,26 @@ vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
 ok("diff against the file", T.wait(function() return vim.wo.diff end))
 vim.cmd("silent! tabonly | silent! only")
 
+-- an update without the field is not a match
+for _, case in ipairs({ { "<name>A</name>", "does not contain: script" }, { "<script>mine</script>", "files match this update" } }) do
+  T.fresh()
+  vim.cmd.edit(T.file(F, "mine"))
+  T.rules({
+    { match = "query sys_update_set", out = { records = { { sys_id = ID2, name = "Set B" } } } },
+    { match = "query sys_update_xml", out = { records = { { sys_id = E2, name = "sys_script_include_" .. ID, type = "Script Include", target_name = "A" } } } },
+    { match = "context", out = { helper = { proFeatures = true } } },
+    { match = "record get sys_update_xml", out = { record = { payload = "<record_update><sys_script_include>" .. case[1]
+      .. "<sys_id>" .. ID .. "</sys_id></sys_script_include></record_update>" } } },
+  })
+  T.picks = { "Set B" }
+  vim.cmd("NowSync updateset")
+  T.wait(function() return lines():find("%* .*Script Include") end)
+  vim.fn.search("Script Include", "w")
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  ok(case[2], T.wait(function() return T.noted(case[2]) end))
+  eq("one message", #T.notes, 1)
+end
+
 -- comparing never writes
 for _, c in ipairs(T.calls()) do
   ok("read only: " .. c.args[1], vim.tbl_contains({ "query", "record", "context" }, c.args[1]) and c.args[2] ~= "update")

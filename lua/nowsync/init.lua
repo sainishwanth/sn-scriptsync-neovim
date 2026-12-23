@@ -18,6 +18,7 @@ local subcommands = {
   refresh = function() require("nowsync.sync").refresh(file()) end,
   ["refresh!"] = function() require("nowsync.sync").refresh_record(file()) end,
   diff = function() require("nowsync.sync").diff(file()) end,
+  ["compare-edit"] = function() require("nowsync.compare").toggle() end,
   rename = function(args) require("nowsync.sync").rename(file(), args[1]) end,
   browser = function() require("nowsync.sync").open_in_browser(file()) end,
   queue = function() require("nowsync.queue_view").open() end,
@@ -29,6 +30,7 @@ local subcommands = {
   restart = function() require("nowsync.bridge").restart() end,
   toggle = function() require("nowsync.bridge").toggle() end,
   status = function() require("nowsync.bridge").context() end,
+  lint = function() require("nowsync.lint").toggle() end,
   types = function() require("nowsync.types").install() end,
   autopush = function()
     local o = require("nowsync.config").options
@@ -46,6 +48,7 @@ local subcommands = {
   search = function(args) require("nowsync.tools").search(args) end,
   switch = function(args) require("nowsync.tools").switch(args[1], table.concat(vim.list_slice(args, 2), " ")) end,
   query = function(args) require("nowsync.records").query(args) end,
+  logs = function(args) require("nowsync.logs").open(args) end,
   record = function(args) require("nowsync.records").command(args) end,
   batch = function(args) require("nowsync.records").batch(args) end,
   attachments = function(args) require("nowsync.records").attachments_command(args) end,
@@ -72,7 +75,12 @@ local subcommands = {
   snippet = function(args) require("nowsync.tools").snippet(table.concat(args, " ")) end,
   -- history
   history = function() require("nowsync.history").open(file()) end,
-  compare = function() require("nowsync.history").compare(file()) end,
+  -- with an instance name: the same record there; without: an earlier version
+  compare = function(args)
+    if args[1] then return require("nowsync.compare").open(args, false) end
+    require("nowsync.history").compare(file())
+  end,
+  ["compare!"] = function(args) require("nowsync.compare").open(args, true) end,
   source = function() require("nowsync.history").source() end,
   updateset = function(args) require("nowsync.updateset").open(table.concat(args, " ")) end,
   ["updateset!"] = function() require("nowsync.updateset").compare() end,
@@ -88,7 +96,10 @@ local subcommands = {
 }
 
 -- completion of the second word
+local function targets() return require("nowsync.compare").targets() end
 local arguments = {
+  compare = targets,
+  ["compare!"] = targets,
   sdk = function() return require("nowsync.sdk").actions end,
   switch = function() return { "updateset", "application", "domain" } end,
   record = function() return { "new", "delete" } end,
@@ -117,6 +128,8 @@ function M.complete(arglead, cmdline)
   local keys
   if not sub then
     keys = vim.tbl_keys(subcommands)
+  elseif sub == "logs" then
+    keys = { "source=", "level=error", "level=warn", "level=info", "since=", "limit=" }
   elseif arguments[sub] and not rest:find("%s") then
     keys = vim.list_slice(arguments[sub]())
   else
@@ -136,6 +149,7 @@ function M.setup(opts)
   local path = require("nowsync.path")
   local group = vim.api.nvim_create_augroup("nowsync", { clear = true })
   local pattern = o.root .. "/*"
+  require("nowsync.lint").setup(group, o.lint)
 
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = group,
@@ -183,7 +197,7 @@ function M.setup(opts)
   if o.auto_start_bridge then
     vim.defer_fn(function() require("nowsync.bridge").start({ quiet = true }) end, 200)
   end
-  if o.open_on_push or o.conflict_check then require("nowsync.watch").start() end
+  require("nowsync.watch").start()
   if o.monitor_external then vim.schedule(function() require("nowsync.monitor").start() end) end
   if o.context_menu then require("nowsync.menu").setup(group) end
   if o.agent_instructions then vim.schedule(function() require("nowsync.agent").install() end) end
@@ -192,6 +206,7 @@ end
 
 --- Stop timers and watchers (used by the tests).
 function M.teardown()
+  require("nowsync.lint").teardown()
   pcall(vim.api.nvim_del_augroup_by_name, "nowsync")
   require("nowsync.monitor").stop()
   require("nowsync.watch").stop()

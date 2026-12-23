@@ -58,6 +58,15 @@ function M.list()
   return out
 end
 
+--- Include instances seen in context even before the first pull.
+function M.known()
+  local names = M.list()
+  for name in pairs(urls) do
+    if not vim.tbl_contains(names, name) then table.insert(names, name) end
+  end
+  return names
+end
+
 --- Instance of the current buffer, or nil.
 function M.current()
   return path.context(vim.api.nvim_buf_get_name(0)).instance

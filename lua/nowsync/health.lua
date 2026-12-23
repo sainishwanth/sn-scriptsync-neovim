@@ -87,7 +87,7 @@ function M.check()
     h.warn("ServiceNow not connected.", {
       "Install the SN Utils browser extension (https://snutils.com/install)",
       "SN Utils settings: enable 'sn-scriptsync buttons'",
-      "On your instance type /token in the SN Utils slash box and keep the helper tab open",
+      require("nowsync.errors").connect,
     })
   end
 

@@ -50,6 +50,7 @@ local function save_state(drop)
     local sent = IN_FLIGHT[e.state] or e.state == "waiting"
     new[f] = {
       reason = sent and "Neovim closed before the instance answered; check the record" or e.reason or "not pushed yet",
+      disconnected = e.state == "held" and e.disconnected and true or nil,
       pid = pid,
       session = session,
     }
@@ -163,6 +164,8 @@ function M.add(file, opts)
     e.content = util.read_file(file) or e.content
   else
     e = e or { file = file }
+    if opts.held then e.disconnected, e.offered, e.question = nil, nil, nil end
+    if opts.disconnected then e.disconnected = {} end
     e.info, e.held, e.reason = info, held, reason
     e.state = not path.sys_id(info) and "new" or (held and "held" or "pending")
     if e.state == "new" then e.held, e.reason = true, "no sys_id: :NowSync create makes the record" end
@@ -259,9 +262,13 @@ local function settle(key, batch, outcome, partial)
         end
       else
         e.reason = outcome.text
+        if outcome.disconnected or (outcome.state == "held" and not outcome.check) then
+          e.disconnected = {}
+          if e.later_reason then e.disconnected, e.reason = nil, e.later_reason end
+        end
         e.held = true
         e.content = util.read_file(e.file) or e.content
-        if e.job and outcome.state == "held" then -- not connected: don't try the next one either
+        if e.job and outcome.state == "held" and not outcome.selection then
           run_step(e.job.run, "bad")
           e.job = nil
         end
@@ -296,7 +303,7 @@ end
 
 --- Check a success result against what was sent. Exit code 0 alone proves nothing: snu 0.6.9 answers a
 --- single field with verified = true and `persisted`, several fields with `persisted` only.
-local function verify(data, batch)
+function M.verify(data, batch)
   local function unconfirmed(text) return { state = "unconfirmed", text = text } end
   if type(data) ~= "table" or not next(data) then return unconfirmed("snu gave no result") end
   if data.success == false or data.verified == false then
@@ -332,9 +339,9 @@ local function write(key, batch)
   vim.list_extend(args, { "--instance", info.instance, "--json" })
 
   local function done(ok, data, res)
-    settle(key, batch, ok and verify(data, batch) or errors.describe(data, res, { write = true }))
+    settle(key, batch, ok and M.verify(data, batch) or errors.describe(data, res, { write = true }))
   end
-  util.snu(args, { cwd = cfg().root, stdin = stdin }, function(ok, data, res)
+  util.snu(args, { cwd = cfg().root, stdin = stdin, background = batch[1].sent.run.auto }, function(ok, data, res)
     local e = not ok and errors.describe(data, res, { write = true })
     if not e or e.state ~= "approval" then return done(ok, data, res) end
     for _, it in ipairs(batch) do
@@ -350,39 +357,111 @@ local function interactive(e)
   return e.sent.run.interactive and entries[e.file] == e and not M.exiting
 end
 
-local function send(key, batch)
-  inflight[key] = true
-  for _, e in ipairs(batch) do
-    e.sent, e.job, e.state, e.reason, e.held = e.job, nil, "syncing", nil, nil
-  end
-  if not cfg().conflict_check then return write(key, batch) end
-  require("nowsync.conflict").check(batch, function(outcomes)
-    -- Keep the record locked until all fields have settled or gone into the write.
+-- Compare first so unchanged fields never need an update-set decision.
+local function send(key, batch, reason, held, done)
+  local function compared(outcomes)
     local pending = {}
     for _, e in ipairs(batch) do
+      local j, outcome = e.sent, outcomes[e]
       if entries[e.file] ~= e then
-        outcomes[e] = { state = "held", check = true, text = "Queue cleared" }
+        outcome = { state = "held", check = true, text = "Queue cleared" }
+      elseif reason and (not outcome or outcome.conflict) then
+        -- A conflict can be shown from this read. Overwrite still checks again.
+        j.conflict = outcome
+        outcome = { state = "held", check = true, selection = true, text = reason }
       end
-      local outcome = outcomes[e]
       if outcome then
         local ask = outcome.conflict and interactive(e)
         settle(key, { e }, outcome, true)
-        if ask then
-          -- held first: closing Neovim or ignoring the question leaves the file safely in the queue
-          vim.schedule(function()
-            require("nowsync.conflict").ask(e, outcome, function(version)
-              if entries[e.file] == e and e.state == "held" then M.sync({ e.file }, { approved = version }) end
-            end)
-          end)
+        if outcome.selection and not j.run.auto and not e.job then
+          e.question = j
+          table.insert(held, j)
+        elseif ask then
+          e.question = outcome
+          require("nowsync.conflict").ask(e, outcome, function(version)
+            M.sync({ e.file }, { approved = version, async = true })
+          end, function() return entries[e.file] == e and e.state == "held" and e.question == outcome end)
         end
       else
         table.insert(pending, e)
       end
     end
-    if #pending > 0 then return write(key, pending) end
-    inflight[key] = nil
-    dispatch()
-  end)
+    if #pending > 0 then
+      write(key, pending)
+    else
+      inflight[key] = nil
+    end
+    done(#pending == 0)
+  end
+  if not cfg().conflict_check then return compared({}) end
+  if #batch == 1 and batch[1].sent.conflict then
+    return compared({ [batch[1]] = batch[1].sent.conflict })
+  end
+  require("nowsync.conflict").check(batch, compared)
+end
+
+local function enqueue(jobs, run)
+  run.left = run.left + #jobs
+  for _, j in ipairs(jobs) do
+    j.run = run
+    local e = entries[j.file] or { file = j.file }
+    e.disconnected, e.offered, e.question = nil, nil, nil
+    e.info, e.content = j.info, j.content
+    if e.job then run_step(e.job.run) end -- a newer save replaces one that was still waiting
+    e.job = j
+    if not IN_FLIGHT[e.state] then e.state = "waiting" end
+    entries[j.file] = e
+  end
+end
+
+-- Only the original snapshots still held for this question can resume.
+local function resume(jobs, run)
+  local pending = {}
+  for _, j in ipairs(jobs) do
+    local e = entries[j.file]
+    if e and e.state == "held" and e.question == j and path.sys_id(j.info) == j.sys_id then
+      table.insert(pending, j)
+    end
+  end
+  if #pending == 0 then return end
+  enqueue(pending, { left = 0, ok = 0, bad = 0, quiet = run.quiet, interactive = run.interactive })
+  dispatch()
+  changed()
+end
+
+-- Lock the records while reading the browser selection once for this instance.
+local function check(inst, groups)
+  local jobs = {}
+  for key, batch in pairs(groups) do
+    inflight[key] = true
+    for _, e in ipairs(batch) do
+      e.sent, e.job, e.state, e.reason, e.held = e.job, nil, "syncing", nil, nil
+      table.insert(jobs, e.sent)
+    end
+  end
+  local current = require("nowsync.current")
+  local function ready(s)
+    local reason = s and current.reason(inst, s, jobs)
+    local held, left = {}, vim.tbl_count(groups)
+    local function done(unlocked)
+      left = left - 1
+      if unlocked then dispatch() end
+      if left > 0 or not next(held) or M.exiting then return end
+      current.ask(inst, s, reason, function()
+        for _, j in ipairs(held) do
+          local e = entries[j.file]
+          if e and e.state == "held" and e.question == j then return true end
+        end
+      end, function()
+        for _, j in ipairs(held) do j.checked = s end
+        resume(held, held[1].run)
+      end)
+    end
+    for key, batch in pairs(groups) do send(key, batch, reason, held, done) end
+  end
+  if not cfg().update_set_check then return ready() end
+  if jobs[1].checked and current.unchanged(inst, jobs[1].checked) then return ready(jobs[1].checked) end
+  current.refresh(inst, ready)
 end
 
 dispatch = function()
@@ -391,12 +470,14 @@ dispatch = function()
     if e.state == "waiting" and e.job then
       local key = record_key(e.info, e.job.sys_id)
       if not inflight[key] then
-        groups[key] = groups[key] or {}
-        table.insert(groups[key], e)
+        local inst = e.info.instance
+        groups[inst] = groups[inst] or {}
+        groups[inst][key] = groups[inst][key] or {}
+        table.insert(groups[inst][key], e)
       end
     end
   end
-  for key, batch in pairs(groups) do send(key, batch) end
+  for inst, batches in pairs(groups) do check(inst, batches) end
 end
 
 --- Send files. The content is read now, before any prompt, and exactly that content is sent.
@@ -410,6 +491,7 @@ function M.sync(files, opts)
   local function hold(file, info, state, reason)
     local e = entries[file] or { file = file }
     if IN_FLIGHT[e.state] or e.state == "waiting" then return end
+    e.disconnected, e.offered, e.question = nil, nil, nil
     e.info, e.state, e.held, e.reason, e.content = info, state, true, reason, util.read_file(file)
     entries[file] = e
   end
@@ -452,33 +534,30 @@ function M.sync(files, opts)
     end
   end
 
-  local run = { left = 0, ok = 0, bad = 0, quiet = #files > 1, interactive = #files == 1 and not opts.auto }
+  local silent = opts.auto or opts.quitting or M.exiting
+  local run = { auto = silent, left = 0, ok = 0, bad = 0, quiet = #files > 1, interactive = #files == 1 and not silent }
   local accepted = false
   for _, inst in ipairs(order) do
     local jobs = by_instance[inst]
     local allowed
-    if opts.auto then
+    if opts.auto or M.exiting then -- a typed :wq still gets the production question, before anything closes
       allowed = path.is_safe_instance(inst)
     else
       local names = vim.tbl_map(function(j) return path.label(j.info) end, vim.list_slice(jobs, 1, 10))
+      local function retry() resume(jobs, run) end
       allowed = guard.confirm(inst, #jobs == 1 and "Push " .. names[1] or "Push " .. #jobs .. " files",
-        { detail = #jobs > 1 and table.concat(names, "\n") .. (#jobs > 10 and "\n..." or "") or nil })
+        { accept = opts.async and retry or nil,
+          detail = #jobs > 1 and table.concat(names, "\n") .. (#jobs > 10 and "\n..." or "") or nil })
     end
     if not allowed then
-      for _, j in ipairs(jobs) do hold(j.file, j.info, "held", "not confirmed for " .. inst) end
-      if not opts.auto then util.warn("Not pushed (saved locally only).") end
+      for _, j in ipairs(jobs) do
+        hold(j.file, j.info, "held", "not confirmed for " .. inst)
+        if opts.async then entries[j.file].question = j end
+      end
+      if not opts.auto and not opts.async then util.warn("Not pushed (saved locally only).") end
     else
       accepted = true
-      run.left = run.left + #jobs
-      for _, j in ipairs(jobs) do
-        j.run = run
-        local e = entries[j.file] or { file = j.file }
-        e.info, e.content = j.info, j.content
-        if e.job then run_step(e.job.run) end -- a newer save replaces one that was still waiting
-        e.job = j
-        if not IN_FLIGHT[e.state] then e.state = "waiting" end
-        entries[j.file] = e
-      end
+      enqueue(jobs, run)
     end
   end
   dispatch()
@@ -529,7 +608,9 @@ function M.restore()
     local reason = type(s) == "table" and s.reason or s -- older versions stored a plain string
     if not (type(s) == "table" and s.session == session or owner_alive(s)) then
       if path.parse(f) and vim.uv.fs_stat(f) then
-        if not entries[f] then M.add(f, { held = true, reason = tostring(reason) }) end
+        if not entries[f] then
+          M.add(f, { held = true, reason = tostring(reason), disconnected = type(s) == "table" and s.disconnected })
+        end
         drop[f] = true -- saved again below as an entry of this session
         n = n + 1
       elseif vim.startswith(f, cfg().root .. "/") then

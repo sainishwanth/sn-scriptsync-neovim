@@ -50,7 +50,7 @@ function M.decode(s)
 end
 
 --- Run snu with args. cb(ok, decoded_json_or_nil, result) is called on the main loop.
---- opts: { cwd, stdin = string }
+--- opts: { cwd, stdin = string, background = no reconnect picker }
 function M.snu(args, opts, cb)
   opts = opts or {}
   local cmd = M.snu_cmd()
@@ -61,7 +61,7 @@ function M.snu(args, opts, cb)
     vim.schedule(function()
       M.log(("snu %s -> %d %s"):format(table.concat(args, " ", 1, math.min(2, #args)), res.code,
         type(data) == "table" and data.code or ""))
-      require("nowsync.status").observe(args, ok, data)
+      require("nowsync.status").observe(args, ok, data, opts.background)
       cb(ok, data, res)
     end)
   end)
@@ -86,8 +86,12 @@ function M.write_file(path, data, atomic)
   local target = atomic and (path .. ".nowsync-" .. vim.uv.os_getpid()) or path
   local fd, err = io.open(target, "wb")
   if not fd then return false, err end
-  fd:write(data)
-  fd:close()
+  local wrote, werr = fd:write(data)
+  local closed, cerr = fd:close() -- a full disk can show up only here
+  if not wrote or not closed then
+    if atomic then os.remove(target) end
+    return false, werr or cerr
+  end
   if atomic then
     local ok, rerr = vim.uv.fs_rename(target, path)
     if not ok then

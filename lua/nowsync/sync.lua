@@ -155,9 +155,10 @@ function M.pull(tbl, query, opts)
 end
 
 --- Fetch one field of a record. cb(value|nil)
-function M.fetch_field(info, sys_id, field, cb)
+function M.fetch_field(info, sys_id, field, cb, failed)
   util.snu({ "record", "get", info.table, sys_id, "--fields", field, "--instance", info.instance, "--json" },
     { cwd = cfg().root }, function(ok, data, res)
+      if not ok and failed then return failed(data, res) end
       if not ok then return errors.notify("Reading " .. path.label(info), data, res) end
       local value = type(data) == "table" and type(data.record) == "table" and data.record[field]
       if type(value) == "table" then value = value.value end
@@ -166,10 +167,15 @@ function M.fetch_field(info, sys_id, field, cb)
 end
 
 local function store(file, value)
-  util.write_file(file, value)
+  local ok, err = util.write_file(file, value)
+  if not ok then
+    util.error(("Refresh failed: %s could not be written: %s"):format(file, err or "unknown error"))
+    return false
+  end
   known.synced(file, util.hash(value), value)
   queue().remove(file)
   util.reload(file, true)
+  return true
 end
 
 --- Replace the current file with the instance's value of that one field. Other files stay as they are.
@@ -200,8 +206,7 @@ function M.refresh(file)
         return
       end
     end
-    store(file, value)
-    util.notify("Refreshed " .. path.label(info) .. " from " .. info.instance)
+    if store(file, value) then util.notify("Refreshed " .. path.label(info) .. " from " .. info.instance) end
   end)
 end
 
@@ -212,9 +217,23 @@ function M.refresh_record(file)
   local dir = vim.fs.dirname(info.map) .. "/" .. info.name
   local prefix = path.FOLDER_TABLES[info.table] and dir .. "/" or dir .. "."
   if not M.confirm_overwrite(prefix) then return end
+  local ticks = {} -- the answer above covers the edits made so far, not those typed while the pull runs
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do ticks[b] = vim.api.nvim_buf_get_changedtick(b) end
   M.pull(info.table, nil, { sys_id = sys_id, on_done = function(files)
-    for _, f in ipairs(files) do util.reload(f, true) end
+    local kept = {}
+    for _, f in ipairs(files) do
+      local b = util.buf_for(f)
+      if b and vim.bo[b].modified and vim.api.nvim_buf_get_changedtick(b) ~= ticks[b] then
+        table.insert(kept, vim.fs.basename(f))
+      else
+        util.reload(f, true)
+      end
+    end
     util.notify(("Refreshed %s of %s/%s"):format(util.plural(#files, "file"), info.table, info.name))
+    if #kept > 0 then
+      util.warn("Kept your unsaved edits made during the refresh: " .. table.concat(kept, ", ")
+        .. ". The files on disk have the instance version; compare with :NowSync diff before saving.")
+    end
   end })
 end
 

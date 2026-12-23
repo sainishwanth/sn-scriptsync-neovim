@@ -18,6 +18,12 @@ function M.confirm(instance, action, opts)
   if opts.on then msg = ("%s on '%s'?"):format(action, instance) end
   if not safe then msg = msg .. "\nThis does not look like a dev/test instance." end
   if opts.detail then msg = msg .. "\n" .. opts.detail end
+  if opts.accept then
+    require("nowsync.prompt").select({ "No", "Yes" }, { prompt = msg }, function(choice)
+      if choice == "Yes" then opts.accept() end
+    end)
+    return false
+  end
   return vim.fn.confirm(msg, "&No\n&Yes", 1, safe and "Question" or "Warning") == 2
 end
 

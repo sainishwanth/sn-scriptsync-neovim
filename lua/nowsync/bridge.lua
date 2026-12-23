@@ -56,7 +56,7 @@ function M.restart()
   if cmd then
     local ok, err = pcall(vim.system, cmd, { text = true }, function(res)
       if res.code == 0 then
-        util.notify("Bridge restarted. Type /token on the instance to reconnect.")
+        util.notify("Bridge restarted. " .. require("nowsync.errors").connect)
       else
         util.error("Restart failed: " .. vim.trim(res.stderr or ""))
       end
@@ -77,14 +77,18 @@ end
 
 --- Connection details. This makes snu read once from the instance, so it only runs on request.
 function M.context()
-  util.snu({ "context", "--json" }, {}, function(ok, ctx, res)
+  local instance = require("nowsync.instance")
+  local current = instance.current()
+  local args = { "context", "--json" }
+  if current then vim.list_extend(args, { "--instance", current }) end
+  util.snu(args, {}, function(ok, ctx, res)
     if not ok or not ctx then
-      return util.error(vim.trim((res.stdout or "") .. (res.stderr or "")))
+      return require("nowsync.errors").notify("Status", ctx, res)
     end
-    require("nowsync.instance").remember(ctx)
+    instance.remember(ctx)
     local auth, helper = ctx.auth or {}, ctx.helper or {}
     local lines = {
-      ctx.serviceNowReady and "Connected" or ("Not connected: " .. (ctx.message or "?")),
+      ctx.serviceNowReady and "Connected" or ("Not connected. " .. require("nowsync.errors").connect),
       "Instance: " .. (auth.instance or ctx.defaultInstance or "-") .. (auth.origin and " (" .. auth.origin .. ")" or ""),
       "Helper:   " .. (helper.tier or "-"),
     }
@@ -100,7 +104,14 @@ function M.context()
       end
     end
     for _, w in ipairs(ctx.warnings or {}) do table.insert(lines, "Warning: " .. tostring(w)) end
-    util.notify(table.concat(lines, "\n"))
+    local inst = current or auth.instance or ctx.defaultInstance
+    if not inst or not ctx.serviceNowReady then return util.notify(table.concat(lines, "\n")) end
+    require("nowsync.current").refresh(inst, function(s)
+      table.insert(lines, "Update set (" .. inst .. "): " .. (s.name or "unknown") .. (s.default and " (Default)" or ""))
+      table.insert(lines, "State: " .. (s.state or "unknown"))
+      table.insert(lines, "Application: " .. (s.app or s.scope or "unknown"))
+      util.notify(table.concat(lines, "\n"))
+    end, true)
   end)
 end
 

@@ -64,15 +64,23 @@ local function compare_local(inst, set, r)
       local fields, perr
       if p then fields, perr = xml.record_fields(p, r.tbl, r.rec) end
       if not fields then return util.warn(err or perr) end
-      local n = 0
+      local n, missing = 0, {}
       for _, f in ipairs(files) do
-        local text = fields[path.parse(f).field]
-        if type(text) == "string" and text:gsub("\r\n", "\n") ~= (util.read_file(f) or ""):gsub("\r\n", "\n") then
+        local field = path.parse(f).field
+        local text = fields[field]
+        if type(text) ~= "string" then
+          table.insert(missing, field)
+        elseif text:gsub("\r\n", "\n") ~= (util.read_file(f) or ""):gsub("\r\n", "\n") then
           n = n + 1
           diff.open(f, text, set.name)
         end
       end
-      if n == 0 then util.notify("The local files match this update.") end
+      if #missing > 0 then
+        util.warn(("Not compared, because this update does not contain: %s.%s Press o to open it in the browser."):format(
+          table.concat(missing, ", "), n == 0 and #missing < #files and " The other local files match." or ""))
+      elseif n == 0 then
+        util.notify("The local files match this update.")
+      end
     end)
   end)
 end

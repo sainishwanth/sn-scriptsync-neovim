@@ -7,7 +7,7 @@ local seq = 0
 function M.open(file, text, label, opts)
   opts = opts or {}
   if opts.tab ~= false then vim.cmd.tabnew() end
-  require("nowsync.util").edit(file)
+  if opts.buf then vim.api.nvim_win_set_buf(0, opts.buf) else require("nowsync.util").edit(file) end
   local target = vim.api.nvim_get_current_buf()
   local ft = vim.bo[target].filetype
   vim.cmd("leftabove vsplit")

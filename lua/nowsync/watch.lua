@@ -75,6 +75,8 @@ local function received(rel)
   if entry then rescue(rel, entry, file) end
   require("nowsync.known").synced(file)
   if entry and entry.state ~= "syncing" and entry.state ~= "approval" then queue.remove(file) end
+  local info = require("nowsync.path").parse(file)
+  if info then require("nowsync.reconnect").offer(info.instance) end
   if cfg().open_on_push and M.is_active() then open(rel, file) end
 end
 
