@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <title id="t">From the browser to Neovim and back</title>
+  <desc id="d">Simplified drawing. On a ServiceNow form you click the ScriptSync save icon next to the Script field. The script opens in Neovim. Saving with :w writes it back to ServiceNow.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5c"/></marker>
+  </defs>
+  <rect width="960" height="300" rx="10" fill="#f4f6f8"/>
+
+  <g>
+    <rect x="24" y="44" width="380" height="226" rx="8" fill="#fff" stroke="#b8c0c8"/>
+    <path d="M24 52a8 8 0 0 1 8-8h364a8 8 0 0 1 8 8v24H24z" fill="#dfe4e8"/>
+    <text x="40" y="65" font-size="14" fill="#2b3640">ServiceNow: Script Include</text>
+    <text x="40" y="108" font-size="14" fill="#2b3640">Name</text>
+    <rect x="110" y="92" width="270" height="24" rx="3" fill="#fff" stroke="#b8c0c8"/>
+    <text x="119" y="109" font-size="13" fill="#2b3640">TicketUtils</text>
+    <text x="40" y="148" font-size="14" fill="#2b3640">Script</text>
+    <g transform="translate(10 0)">
+      <circle cx="98" cy="143" r="17" fill="none" stroke="#c2410c" stroke-width="2.5"/>
+      <path d="M90 135h13l3 3v13H90z" fill="#2b3640"/><rect x="93" y="135" width="8" height="5" fill="#fff"/><rect x="93" y="144" width="10" height="7" fill="#fff"/>
+    </g>
+    <text x="134" y="148" font-size="14" font-weight="600" fill="#b03a0a">1. Click this icon</text>
+    <rect x="40" y="170" width="340" height="84" rx="3" fill="#fafbfc" stroke="#b8c0c8"/>
+    <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="13" fill="#2b3640">
+      <text x="52" y="192">var TicketUtils = Class.create();</text>
+      <text x="52" y="212">TicketUtils.prototype = {</text>
+      <text x="52" y="232">  ...</text>
+    </g>
+  </g>
+
+  <g>
+    <rect x="556" y="44" width="380" height="226" rx="8" fill="#14161b"/>
+    <path d="M556 52a8 8 0 0 1 8-8h364a8 8 0 0 1 8 8v24H556z" fill="#2c2e33"/>
+    <text x="572" y="65" font-size="14" fill="#e0e2ea">Neovim</text>
+    <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="13" fill="#e0e2ea">
+      <text x="572" y="104">var TicketUtils = Class.create();</text>
+      <text x="572" y="124">TicketUtils.prototype = {</text>
+      <text x="572" y="144">  ...</text>
+      <text x="572" y="256" fill="#b3f6c0">:w</text>
+    </g>
+    <text x="600" y="256" font-size="14" font-weight="600" fill="#b3f6c0">3. Save</text>
+  </g>
+
+  <path d="M416 130H542" stroke="#1f7a5c" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <text x="479" y="116" font-size="14" fill="#1c5c47" text-anchor="middle">2. Script opens</text>
+  <path d="M544 222H418" stroke="#1f7a5c" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <text x="481" y="208" font-size="14" fill="#1c5c47" text-anchor="middle">4. Written back</text>
+  <text x="24" y="28" font-size="13" fill="#4a5661">Simplified drawing. The icon can look different in your ServiceNow version or theme.</text>
+</svg>
