@@ -107,7 +107,7 @@ function M.toggle()
       if s then break end
     end
   end
-  if not s then return util.warn("Open a comparison with :NowSync compare-with first.") end
+  if not s then return util.warn("Open a comparison with :NowSync compare <instance> first.") end
   if s.busy then return util.warn("Still waiting for the comparison write.") end
   if s.edit and vim.bo[s.buf].modified then
     if vim.fn.confirm("Discard unsaved edits on " .. s.info.instance .. "?", "&No\n&Discard", 1) ~= 2 then return end
@@ -149,7 +149,7 @@ local function show(s, value, edit)
 end
 
 function M.open(args, edit)
-  if #args > 1 then return util.warn("Usage: :NowSync compare-with[!] [instance]") end
+  if #args > 1 then return util.warn("Usage: :NowSync compare[!] <instance>") end
   local file = api.nvim_buf_get_name(0)
   local info, id = require("nowsync.sync").record(file)
   if not info then return end

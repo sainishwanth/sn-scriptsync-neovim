@@ -54,10 +54,11 @@ Records ~
                         pulled or pushed in this session.
 :NowSync refresh!       Read every code field of the record.
 :NowSync diff           Compare the current file with the instance.
-:NowSync compare-with[!] [instance]
+:NowSync compare[!] {instance}
                         Compare the open field, including unsaved edits, in a
-                        new tab. Use the host prefix (e.g. irmuat). Omit it
-                        to reuse the last target or enter one the first time.
+                        new tab. Use the host prefix (e.g. irmuat). Without a
+                        name, compare! reuses the last instance and compare
+                        shows an earlier version, see below.
                         If the sys_id is missing, you can search by table,
                         name and scope. Check the different ID in the winbar.
                         The other side is read-only unless you use !.
@@ -145,7 +146,7 @@ Scope ~
 :NowSync files          Pick a synced file.
 
 History ~
-:NowSync compare        Compare the current file with the newest completed
+:NowSync compare        Without a name: compare the file with the newest completed
                         update set that differs, else the newest saved version
                         that differs, else anything that differs.
 :NowSync history        List versions and customer updates. Comparing with one

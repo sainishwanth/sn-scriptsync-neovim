@@ -99,7 +99,7 @@ The ones you'll use most:
 | `:NowSync pull <table> [query]` | pull records into the workspace and open them, e.g. `:NowSync pull sys_script_include nameSTARTSWITHHR` |
 | `:NowSync refresh` / `refresh!` | read the current field again / every field of the record |
 | `:NowSync diff` | compare the current file with the instance |
-| `:NowSync compare-with[!] [instance]` | diff the open field including unsaved edits against e.g. `irmuat`. Remembers the last target. The other side starts read-only unless you use `!` |
+| `:NowSync compare <instance>` / `compare! [instance]` | diff the open field, unsaved edits included, against the same record on another instance, e.g. `irmuat`. Read-only / editable; `compare!` without a name reuses the last instance |
 | `:NowSync compare-edit` | toggle editing on the other side. Each `:w` asks and checks for remote changes before writing directly to that instance |
 | `:NowSync new <table> <name> [field]` | start a local file for a new record |
 | `:NowSync create [name]` | create the record from the current file |
@@ -122,7 +122,7 @@ The ones you'll use most:
 | `:NowSync scope [scope] [tables]` / `scope!` | load an application scope / also make files for empty fields |
 | `:NowSync tree [scope]` / `files` | browse the scope / pick a file |
 | **History** | |
-| `:NowSync compare` | compare with the most useful earlier version |
+| `:NowSync compare` | without an instance name: compare with the most useful earlier version |
 | `:NowSync history` | list versions and customer updates, compare with any of them (Pro) |
 | `:NowSync updateset [name]` / `updateset!` | list an update set and compare with local files / compare two sets |
 | `:NowSync source` | open the update set or version behind the current comparison |

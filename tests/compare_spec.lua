@@ -1,7 +1,7 @@
 local api = vim.api
 local cmd = vim.cmd
 T.fresh({ push_on_save = false })
-cmd("NowSync compare-with uat")
+cmd("NowSync compare uat")
 T.eq("requires synced field", #T.calls(), 0)
 local file = T.file("irmdev/global/sys_script_include/MyUtils.script.js", "disk")
 vim.fn.mkdir(T.root .. "/irmuat")
@@ -11,11 +11,11 @@ local source = api.nvim_get_current_buf()
 local function change(text) api.nvim_buf_set_lines(0, 0, -1, false, { text }) end
 change("unsaved")
 for _, name in ipairs({ "IRMDEV", "-flag", "bad.", "a/b", "a b", "x-", ("x"):rep(64) }) do
-  cmd("NowSync compare-with " .. name)
+  cmd("NowSync compare " .. name)
 end
 T.settle()
 T.eq("reject own and invalid", #T.calls(), 0)
-T.eq("completion", require("nowsync").complete("ir", "NowSync compare-with! ir"), { "irmuat" })
+T.eq("completion", require("nowsync").complete("ir", "NowSync compare! ir"), { "irmuat" })
 
 local function field(value) return { match = "record get", out = { record = { script = value } } } end
 local function opened() return #api.nvim_list_tabpages() == 2 end
@@ -31,9 +31,8 @@ local function save(...)
 end
 local function writes() return #T.calls("record update") end
 
-T.inputs = { "irmuat" }
 T.rules({ field({ value = "old\r\nline\r\n" }) })
-cmd("NowSync compare-with")
+cmd("NowSync compare irmuat")
 assert(T.wait(opened))
 T.ok("source label", bar("IRMDEV  sys_script_include/MyUtils.script"))
 T.eq("live buffer", api.nvim_get_current_buf(), source)
@@ -68,7 +67,7 @@ T.eq("restore winbar", vim.wo.winbar, "mine")
 cmd.tabclose()
 
 T.rules({ field("old\r\nline\r\n") })
-cmd("NowSync compare-with!")
+cmd("NowSync compare!")
 remote()
 T.ok("remember target", bar("IRMUAT  EDITABLE"))
 change("new")
@@ -116,7 +115,7 @@ local function failure(code) return { match = "record get", err = { code = code 
 for _, code in ipairs({ "E_BROWSER_DISCONNECTED", "E_UNKNOWN_INSTANCE" }) do
   T.rules({ failure(code) })
   T.answers, T.opened = { 2 }, {}
-  cmd("NowSync compare-with other")
+  cmd("NowSync compare other")
   T.ok("browser offer", T.wait(function() return #T.opened > 0 end))
   T.eq("target url", T.opened[1], "https://other.service-now.com/sys_script_include.do?sys_id=" .. T.ID)
   for _, word in ipairs({ "ScriptSync", "/token", "Approve", "local file", ":w" }) do
@@ -128,23 +127,23 @@ for _, e in ipairs({ { code = "E_COMMAND_FAILED", error = "Missing instance URL 
   { code = "E_ACL", error = "User Not Authenticated" } }) do
   T.rules({ { match = "record get", err = e } })
   T.answers, T.opened = { 2 }, {}
-  cmd("NowSync compare-with other")
+  cmd("NowSync compare other")
   T.ok("session offer: " .. e.error, T.wait(function() return #T.opened > 0 end))
 end
 -- The remembered instance is this file's own: ask instead of refusing.
 T.write(vim.fn.stdpath("state") .. "/nowsync/compare-with", "irmdev")
 T.inputs, T.prompts = {}, {}
-cmd("NowSync compare-with")
+cmd("NowSync compare!")
 T.ok("asks for another instance", (T.prompts[1] or ""):find("Compare with instance"))
 
 T.rules({ field(nil) })
-cmd("NowSync compare-with other")
+cmd("NowSync compare other")
 T.ok("ACL", T.wait(function() return T.noted("field unreadable") end))
 T.eq("no diff for ACL", opened(), false)
 T.rules({ failure("E_NOT_FOUND"), { match = "query", out = { records = { { sys_id = "abc" }, { sys_id = T.ID2 } } } },
   field("") })
 T.answers, T.picks = { 2 }, { T.ID2 }
-cmd("NowSync compare-with! other")
+cmd("NowSync compare! other")
 remote()
 T.ok("scoped query", T.calls("query sys_script_include name=MyUtils^sys_scope.scope=global")[1])
 T.ok("different id", bar("DIFFERENT RECORD " .. T.ID2))
@@ -159,17 +158,17 @@ vim.o.winbar = ""
 T.rules({ failure("E_NOT_FOUND") })
 T.answers = { 1 }
 local n = #T.prompts
-cmd("NowSync compare-with other")
+cmd("NowSync compare other")
 T.ok("offer fallback", T.wait(function() return #T.prompts > n end))
 T.eq("decline search", #T.calls("query"), 1)
 T.rules({ failure("E_NOT_FOUND"), { match = "query", out = { records = {} } } })
 T.answers = { 2 }
-cmd("NowSync compare-with other")
+cmd("NowSync compare other")
 T.ok("no match", T.wait(function() return T.noted("No matching record") end))
 T.eq("no tab", opened(), false)
 
 T.rules({ field("before") })
-cmd("NowSync compare-with! irmdev2")
+cmd("NowSync compare! irmdev2")
 remote()
 change("after")
 T.rules({ failure("E_ACL") })
@@ -186,11 +185,21 @@ T.eq("no retry on timeout", #T.calls("record update sys_script_include " .. T.ID
 cmd("tabclose!")
 
 require("nowsync.instance").remember({ instances = { { name = "ctxdev", url = "https://ctxdev.service-now.com" } } })
-T.eq("context completion", require("nowsync").complete("ctx", "NowSync compare-with ctx"), { "ctxdev" })
+T.eq("context completion", require("nowsync").complete("ctx", "NowSync compare ctx"), { "ctxdev" })
 T.rules({ field("old") })
-cmd("NowSync compare-with ctxdev")
+cmd("NowSync compare ctxdev")
 remote()
 cmd("wincmd l")
 cmd.close()
 T.eq("closing source restores winbar", vim.wo.winbar, "")
 cmd("tabclose!")
+
+-- Without a name, compare stays the comparison with an earlier version.
+cmd.edit(file)
+local before = #T.calls()
+cmd("NowSync compare")
+T.settle(300)
+for i, c in ipairs(T.calls()) do
+  if i > before then T.ok("plain compare stays on its own instance", c.line:find("--instance irmdev", 1, true) and not c.line:find("irmdev2")) end
+end
+T.ok("plain compare looks for versions", #T.calls() > before)

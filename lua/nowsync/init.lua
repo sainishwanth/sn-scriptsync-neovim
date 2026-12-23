@@ -18,8 +18,6 @@ local subcommands = {
   refresh = function() require("nowsync.sync").refresh(file()) end,
   ["refresh!"] = function() require("nowsync.sync").refresh_record(file()) end,
   diff = function() require("nowsync.sync").diff(file()) end,
-  ["compare-with"] = function(args) require("nowsync.compare").open(args, false) end,
-  ["compare-with!"] = function(args) require("nowsync.compare").open(args, true) end,
   ["compare-edit"] = function() require("nowsync.compare").toggle() end,
   rename = function(args) require("nowsync.sync").rename(file(), args[1]) end,
   browser = function() require("nowsync.sync").open_in_browser(file()) end,
@@ -77,7 +75,12 @@ local subcommands = {
   snippet = function(args) require("nowsync.tools").snippet(table.concat(args, " ")) end,
   -- history
   history = function() require("nowsync.history").open(file()) end,
-  compare = function() require("nowsync.history").compare(file()) end,
+  -- with an instance name: the same record there; without: an earlier version
+  compare = function(args)
+    if args[1] then return require("nowsync.compare").open(args, false) end
+    require("nowsync.history").compare(file())
+  end,
+  ["compare!"] = function(args) require("nowsync.compare").open(args, true) end,
   source = function() require("nowsync.history").source() end,
   updateset = function(args) require("nowsync.updateset").open(table.concat(args, " ")) end,
   ["updateset!"] = function() require("nowsync.updateset").compare() end,
@@ -95,8 +98,8 @@ local subcommands = {
 -- completion of the second word
 local function targets() return require("nowsync.compare").targets() end
 local arguments = {
-  ["compare-with"] = targets,
-  ["compare-with!"] = targets,
+  compare = targets,
+  ["compare!"] = targets,
   sdk = function() return require("nowsync.sdk").actions end,
   switch = function() return { "updateset", "application", "domain" } end,
   record = function() return { "new", "delete" } end,
