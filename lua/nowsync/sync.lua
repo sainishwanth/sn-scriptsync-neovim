@@ -155,9 +155,10 @@ function M.pull(tbl, query, opts)
 end
 
 --- Fetch one field of a record. cb(value|nil)
-function M.fetch_field(info, sys_id, field, cb)
+function M.fetch_field(info, sys_id, field, cb, failed)
   util.snu({ "record", "get", info.table, sys_id, "--fields", field, "--instance", info.instance, "--json" },
     { cwd = cfg().root }, function(ok, data, res)
+      if not ok and failed then return failed(data, res) end
       if not ok then return errors.notify("Reading " .. path.label(info), data, res) end
       local value = type(data) == "table" and type(data.record) == "table" and data.record[field]
       if type(value) == "table" then value = value.value end

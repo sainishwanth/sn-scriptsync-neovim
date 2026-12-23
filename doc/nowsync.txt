@@ -54,6 +54,20 @@ Records ~
                         pulled or pushed in this session.
 :NowSync refresh!       Read every code field of the record.
 :NowSync diff           Compare the current file with the instance.
+:NowSync compare-with[!] [instance]
+                        Compare the open field, including unsaved edits, in a
+                        new tab. Use the host prefix (e.g. irmuat). Omit it
+                        to reuse the last target or enter one the first time.
+                        If the sys_id is missing, you can search by table,
+                        name and scope. Check the different ID in the winbar.
+                        The other side is read-only unless you use !.
+:NowSync compare-edit   Toggle editing of the other instance. Each :w asks,
+                        checks for remote changes and writes directly without
+                        a workspace file or queue. If unconfirmed, check the
+                        record before writing again. Use /token to connect
+                        without creating a local file that :w would push.
+                        Highlight groups are NowSyncCompareLocal,
+                        NowSyncCompareRemote and NowSyncCompareEditable.
 :NowSync new {table} {name} [{field}]
                         Start local files for a new record. Sends nothing.
 :NowSync create [{name}]

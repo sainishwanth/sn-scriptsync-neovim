@@ -294,7 +294,7 @@ end
 
 --- Check a success result against what was sent. Exit code 0 alone proves nothing: snu 0.6.9 answers a
 --- single field with verified = true and `persisted`, several fields with `persisted` only.
-local function verify(data, batch)
+function M.verify(data, batch)
   local function unconfirmed(text) return { state = "unconfirmed", text = text } end
   if type(data) ~= "table" or not next(data) then return unconfirmed("snu gave no result") end
   if data.success == false or data.verified == false then
@@ -334,7 +334,7 @@ local function send(key, batch)
   vim.list_extend(args, { "--instance", info.instance, "--json" })
 
   local function done(ok, data, res)
-    settle(key, batch, ok and verify(data, batch) or errors.describe(data, res, { write = true }))
+    settle(key, batch, ok and M.verify(data, batch) or errors.describe(data, res, { write = true }))
   end
   util.snu(args, { cwd = cfg().root, stdin = stdin }, function(ok, data, res)
     local e = not ok and errors.describe(data, res, { write = true })
