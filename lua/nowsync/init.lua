@@ -46,6 +46,7 @@ local subcommands = {
   search = function(args) require("nowsync.tools").search(args) end,
   switch = function(args) require("nowsync.tools").switch(args[1], table.concat(vim.list_slice(args, 2), " ")) end,
   query = function(args) require("nowsync.records").query(args) end,
+  logs = function(args) require("nowsync.logs").open(args) end,
   record = function(args) require("nowsync.records").command(args) end,
   batch = function(args) require("nowsync.records").batch(args) end,
   attachments = function(args) require("nowsync.records").attachments_command(args) end,
@@ -117,6 +118,8 @@ function M.complete(arglead, cmdline)
   local keys
   if not sub then
     keys = vim.tbl_keys(subcommands)
+  elseif sub == "logs" then
+    keys = { "source=", "level=error", "level=warn", "level=info", "since=", "limit=" }
   elseif arguments[sub] and not rest:find("%s") then
     keys = vim.list_slice(arguments[sub]())
   else

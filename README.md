@@ -105,6 +105,7 @@ The ones you'll use most:
 | `:NowSync browser` | open the current record in the browser |
 | `:NowSync search <text> [tables=a,b] [active]` | code search (Pro); optionally in some tables, or active records only |
 | **Any record** | |
+| `:NowSync logs [text] [source=x] [level=error\|warn\|info] [since=15m] [limit=100]` | read recent syslog entries, newest first. `<CR>` shows the full message, `r` refreshes and `q` closes |
 | `:NowSync query <table> [query] [fields=a,b] [limit=n]` | list records; show, edit, delete or pull them from the list |
 | `:NowSync record [<table> <sys_id>]` / `record new <table>` / `record delete` | show and edit a record / create / delete; without arguments the current file's record |
 | `:NowSync batch create\|update <table>` / `batch <id>` | send up to 200 rows from a JSON buffer / show the result of a batch |
