@@ -69,6 +69,15 @@ Any record ~
 Every write below asks first, on dev instances too. Values are edited in a
 JSON buffer: :w sends it, :q! drops it.
 
+:NowSync logs [text] [source=x] [level=error|warn|info] [since=15m] [limit=100]
+                        Read syslog, newest first. Text matches part of the
+                        message. Source and level are exact matches. Filters
+                        cannot contain ^ or javascript: values.
+                        Default to 100 entries from the last 15 minutes.
+                        Use m, h or d up to 7 days and a limit of 1 to 1000.
+                        RELATIVEGT uses the instance clock without formatting
+                        a local date. <CR> shows the full message, r refreshes
+                        the list and q closes the current view.
 :NowSync query {table} [{query}] [fields={a},{b}] [limit={n}]
                         List records. g? shows the keys.
 :NowSync record [{table} {sys_id}]
