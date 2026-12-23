@@ -159,6 +159,7 @@ function M.start()
   running = true
   debounce = vim.uv.new_timer()
   require("nowsync.watch").start()
+  pcall(vim.fn.mkdir, cfg().root, "p") -- on first use there is no workspace to watch yet
   if vim.uv.fs_stat(cfg().root) then add_dir(cfg().root) end
 end
 

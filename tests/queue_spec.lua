@@ -127,6 +127,15 @@ local function monitored(opts)
   return dir, require("nowsync.queue")
 end
 
+-- the first start, before the workspace exists
+T.fresh()
+local first = T.root .. "/new/ws"
+require("nowsync.config").options.root = first
+require("nowsync.monitor").start()
+ok("a missing workspace is watched", T.wait(function() return require("nowsync.monitor").watching() == 1 end))
+vim.fn.mkdir(first .. "/irmdev/global/sys_script_include", "p")
+ok("new folders are followed", T.wait(function() return require("nowsync.monitor").watching() == 4 end))
+
 local f
 f, q = monitored()
 T.write(f.dev, "2")
