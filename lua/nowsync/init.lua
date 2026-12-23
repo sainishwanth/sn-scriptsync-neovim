@@ -18,6 +18,9 @@ local subcommands = {
   refresh = function() require("nowsync.sync").refresh(file()) end,
   ["refresh!"] = function() require("nowsync.sync").refresh_record(file()) end,
   diff = function() require("nowsync.sync").diff(file()) end,
+  ["compare-with"] = function(args) require("nowsync.compare").open(args, false) end,
+  ["compare-with!"] = function(args) require("nowsync.compare").open(args, true) end,
+  ["compare-edit"] = function() require("nowsync.compare").toggle() end,
   rename = function(args) require("nowsync.sync").rename(file(), args[1]) end,
   browser = function() require("nowsync.sync").open_in_browser(file()) end,
   queue = function() require("nowsync.queue_view").open() end,
@@ -90,7 +93,10 @@ local subcommands = {
 }
 
 -- completion of the second word
+local function targets() return require("nowsync.compare").targets() end
 local arguments = {
+  ["compare-with"] = targets,
+  ["compare-with!"] = targets,
   sdk = function() return require("nowsync.sdk").actions end,
   switch = function() return { "updateset", "application", "domain" } end,
   record = function() return { "new", "delete" } end,
