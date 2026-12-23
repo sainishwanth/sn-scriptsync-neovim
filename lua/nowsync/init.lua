@@ -197,7 +197,7 @@ function M.setup(opts)
   if o.auto_start_bridge then
     vim.defer_fn(function() require("nowsync.bridge").start({ quiet = true }) end, 200)
   end
-  if o.open_on_push or o.conflict_check then require("nowsync.watch").start() end
+  require("nowsync.watch").start()
   if o.monitor_external then vim.schedule(function() require("nowsync.monitor").start() end) end
   if o.context_menu then require("nowsync.menu").setup(group) end
   if o.agent_instructions then vim.schedule(function() require("nowsync.agent").install() end) end

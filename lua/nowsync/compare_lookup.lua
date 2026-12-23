@@ -21,10 +21,12 @@ function M.connect(info, id, data, res)
     return false
   end
   local prompt = info.instance .. " needs a session. Open the record there in the browser?\n"
-    .. "Click the ScriptSync icon next to the field or type /token. Approve the instance in the helper tab "
+    .. errors.connect .. " Approve the instance in the helper tab "
     .. "the first time, then run the command again.\n"
     .. "The icon also creates a local file for " .. info.instance .. " that :w would push."
-  if vim.fn.confirm(prompt, "&No\n&Open", 1) == 2 then vim.ui.open(instance.record_url(info, id)) end
+  require("nowsync.prompt").select({ "No", "Open" }, { prompt = prompt }, function(choice)
+    if choice == "Open" then vim.ui.open(instance.record_url(info, id)) end
+  end)
   return true
 end
 
@@ -55,8 +57,9 @@ end
 
 -- Only the initial lookup may switch records. A save always checks the chosen id.
 function M.read(info, id, cb, fallback)
-  local function unreadable()
-    util.error(path.label(info) .. ": field unreadable (ACL) on " .. info.instance)
+  local function unreadable(acl)
+    util.error(path.label(info) .. ": field unreadable on " .. info.instance
+      .. (acl and " (ACL)" or " (field missing or access denied)"))
     cb(nil)
   end
   require("nowsync.sync").fetch_field(info, id, info.field, function(value)
@@ -65,7 +68,7 @@ function M.read(info, id, cb, fallback)
   end, function(data, res)
     local e = errors.describe(data, res)
     if M.connect(info, id, data, res) then return cb(nil) end
-    if e.code == "E_ACL" then return unreadable() end
+    if e.code == "E_ACL" then return unreadable(true) end
     if e.code == "E_NOT_FOUND" or e.code == "E_RECORD_NOT_FOUND" or e.text:lower():find("record.*not found") then
       if fallback then return match(info, id, function(other) M.read(info, other, cb) end) end
       util.error("Record " .. id .. " not found on " .. info.instance)

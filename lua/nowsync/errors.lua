@@ -5,14 +5,15 @@
 --   approval     waiting in the SN Utils helper tab
 local M = {}
 
-local CONNECT = "ServiceNow is not connected. In the instance, type /token in the SN Utils slash box and keep the "
-  .. "helper tab open."
+M.connect = "Click the ScriptSync icon next to any script field, or type /token in the SN Utils slash box, "
+  .. "and keep the helper tab open."
+local CONNECT = "ServiceNow is not connected. " .. M.connect
 
 local TEXT = {
   E_USER_REJECTED = "rejected in the SN Utils helper tab",
   E_PAUSED = "agents are paused; press Resume in the SN Utils helper tab",
   E_PRO_REQUIRED = "needs SN Utils Pro or Trial",
-  E_TOKEN_EXPIRED = "the session expired; type /token on the instance",
+  E_TOKEN_EXPIRED = "the session expired. " .. M.connect,
   E_UNSUPPORTED_HOST = "the SN Utils browser extension is too old for this; update it",
   E_SCREENSHOT_PERMISSION = "the browser needs a click on the SN Utils icon in that tab first, then try again",
 }
@@ -42,6 +43,10 @@ function M.describe(data, res, opts)
       out.state = "unconfirmed"
       out.text = "the helper tab disconnected before answering. " .. CONNECT
     end
+  elseif code == "E_TOKEN_EXPIRED" or code == "E_NOT_CONNECTED" or code == "E_NO_SESSION"
+    or code == "E_INSTANCE_NOT_CONNECTED" or (code == "E_COMMAND_FAILED" and raw == "Missing instance URL or authentication token")
+    or (code == "E_ACL" and raw:lower() == "user not authenticated") then
+    out.state, out.text = "held", TEXT[code] or CONNECT
   elseif code == "E_DISABLED" then
     if details.source == "host" then
       out.text = ("the snu bridge does not allow this. To allow it: `snu permissions set %s on`, then restart the bridge")

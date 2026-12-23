@@ -33,9 +33,9 @@ T.rules({ get("other") })
 vim.cmd("NowSync push!")
 idle()
 ok("unknown baseline explained", T.prompts[1]:find("does not know") and not T.prompts[1]:find("Conflict"))
-eq("default cancels", { q.get(f).state, #T.calls("update") }, { "held", 0 })
+eq("default cancels", { q.get(f).state, #T.calls("record update") }, { "held", 0 })
 push("mine\r\n")
-eq("already there", { #T.prompts, #T.calls("update"), q.get(f) }, { 1, 0 })
+eq("already there", { #T.prompts, #T.calls("record update"), q.get(f) }, { 1, 0 })
 T.write(f, "new\r\nline\n")
 push({ value = "mine" })
 eq("sends exact bytes", T.calls("record update")[1].stdin, "new\r\nline\n")
@@ -71,13 +71,13 @@ for _, rule in ipairs({
   idle()
   ok("read failure held with reason", q.get(f).held and q.get(f).reason:find("Could not read"))
 end
-eq("unreadable never prompts or writes", { #T.prompts, #T.calls("update") }, { 0, 0 })
+eq("unreadable never prompts or writes", { #T.prompts, #T.calls("record update") }, { 0, 0 })
 
 fresh("old", { sync_delay = 0.05 })
 T.rules({ get("other") })
 q.add(f)
 ok("timer holds conflict", T.wait(function() return q.get(f).held end))
-eq("timer never prompts or writes", { #T.prompts, #T.calls("update") }, { 0, 0 })
+eq("timer never prompts or writes", { #T.prompts, #T.calls("record update") }, { 0, 0 })
 
 fresh("old")
 local dir = "irmdev/x/sp_widget/W/"
@@ -94,7 +94,7 @@ q.sync({ f, unpack(fields) })
 idle()
 eq("one read per record", #T.calls("record get"), 2)
 ok("reads all fields", T.calls("record get sp_widget")[1].line:find("--fields css,script,template", 1, true))
-eq("only safe change sent", { #T.calls("update"), T.calls("update")[1].stdin }, { 1, "script" })
+eq("only safe change sent", { #T.calls("record update"), T.calls("record update")[1].stdin }, { 1, "script" })
 eq("two conflicts held", { #q.list(), q.get(f).held, q.get(fields[2]).held }, { 2, true, true })
 ok("summary without prompts", #T.prompts == 0 and T.noted("2 not pushed"))
 
@@ -105,7 +105,7 @@ require("nowsync.save").on_exit()
 q.teardown()
 q.restore()
 ok("exit persists conflict", q.get(f).held and q.get(f).reason:find("Conflict"))
-eq("exit never prompts or writes", { #T.prompts, #T.calls("update") }, { 0, 0 })
+eq("exit never prompts or writes", { #T.prompts, #T.calls("record update") }, { 0, 0 })
 
 fresh("old")
 package.loaded["nowsync.known"] = nil
@@ -137,7 +137,7 @@ T.rules({ first, { match = "record get", err = { code = "E_TIMEOUT", error = "ti
 T.picks = { "Overwrite" }
 q.sync({ f })
 idle()
-ok("failed overwrite recheck holds", q.get(f).reason:find("timeout") and #T.calls("update") == 0)
+ok("failed overwrite recheck holds", q.get(f).reason:find("timeout") and #T.calls("record update") == 0)
 
 fresh()
 local css, tpl = T.file(dir .. "css.scss", "body{}"), T.file(dir .. "template.html", "<p/>")

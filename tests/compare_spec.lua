@@ -114,7 +114,7 @@ cmd("tabclose!")
 local function failure(code) return { match = "record get", err = { code = code }, once = true } end
 for _, code in ipairs({ "E_BROWSER_DISCONNECTED", "E_UNKNOWN_INSTANCE" }) do
   T.rules({ failure(code) })
-  T.answers, T.opened = { 2 }, {}
+  T.picks, T.opened = { "Open" }, {}
   cmd("NowSync compare other")
   T.ok("browser offer", T.wait(function() return #T.opened > 0 end))
   T.eq("target url", T.opened[1], "https://other.service-now.com/sys_script_include.do?sys_id=" .. T.ID)
@@ -126,7 +126,7 @@ end
 for _, e in ipairs({ { code = "E_COMMAND_FAILED", error = "Missing instance URL or authentication token" },
   { code = "E_ACL", error = "User Not Authenticated" } }) do
   T.rules({ { match = "record get", err = e } })
-  T.answers, T.opened = { 2 }, {}
+  T.picks, T.opened = { "Open" }, {}
   cmd("NowSync compare other")
   T.ok("session offer: " .. e.error, T.wait(function() return #T.opened > 0 end))
 end
@@ -138,8 +138,9 @@ T.ok("asks for another instance", (T.prompts[1] or ""):find("Compare with instan
 
 T.rules({ field(nil) })
 cmd("NowSync compare other")
-T.ok("ACL", T.wait(function() return T.noted("field unreadable") end))
-T.eq("no diff for ACL", opened(), false)
+T.ok("missing field", T.wait(function() return T.noted("field missing or access denied") end))
+T.eq("missing field does not prove ACL denial", T.noted("(ACL)"), false)
+T.eq("no diff for missing field", opened(), false)
 T.rules({ failure("E_NOT_FOUND"), { match = "query", out = { records = { { sys_id = "abc" }, { sys_id = T.ID2 } } } },
   field("") })
 T.answers, T.picks = { 2 }, { T.ID2 }
@@ -175,6 +176,7 @@ T.rules({ failure("E_ACL") })
 T.notes = {}
 save(2)
 T.ok("ACL on recheck", T.wait(function() return T.noted("unreadable") end))
+T.ok("explicit ACL remains identified", T.noted("(ACL)"))
 T.eq("never sent", #T.calls("record update sys_script_include " .. T.ID .. " script --instance irmdev2"), 0)
 T.rules({ field("before"), { match = "record update", err = { code = "E_TIMEOUT" } } })
 save(2)

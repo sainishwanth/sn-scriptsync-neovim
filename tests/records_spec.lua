@@ -165,12 +165,12 @@ T.fresh()
 vim.cmd.edit(T.file("irm/global/sys_script_include/A.script.js"))
 T.rules({ { match = "query sys_update_set", out = { records = { { sys_id = T.ID2, name = "Set 1" } } } },
   { match = "switch", out = { switched = true } } })
-T.picks = { "Set 1", "Set 1" }
+T.picks = { "Set 1" }
 vim.cmd("NowSync switch updateset")
 T.wait(function() return #T.prompts == 2 end)
 T.settle(200)
 eq("no by default", #T.calls("switch"), 0)
-T.answers = { 2 }
+T.picks = { "Set 1", "Yes" }
 vim.cmd("NowSync switch updateset")
 ok("switched after yes", T.wait(function() return T.noted("Now using") end))
 ok("explicit instance", T.calls("switch")[1].line:find("switch updateset " .. T.ID2 .. " --no-reload --instance irm", 1, true))
@@ -199,6 +199,12 @@ T.rules({ { match = "context", out = { serviceNowReady = true, instances = { { n
 vim.cmd("NowSync status")
 ok("settings written", T.wait(function() return T.read(T.root .. "/irmdev/_settings.json") ~= nil end))
 eq("no token", T.read(T.root .. "/irmdev/_settings.json"):find("secret", 1, true), nil)
+
+eq("outside a workspace use the default", T.calls("context")[1].args, { "context", "--json" })
+vim.cmd.edit(T.file("irmuat/global/sys_script_include/A.script.js"))
+vim.cmd("NowSync status")
+ok("status requested again", T.wait(function() return #T.calls("context") == 2 end))
+eq("show gates for the current file", T.calls("context")[2].args, { "context", "--json", "--instance", "irmuat" })
 
 -- snippets are valid
 T.fresh()

@@ -32,8 +32,10 @@ Click the ScriptSync icon next to a script field. SN Utils opens its helper
 tab; the first time, allow the instance there. The file opens in Neovim. Save
 with :w to push it back. Keep the helper tab open.
 
-/token is not needed for this. Type it in the SN Utils slash box to connect
-without opening a script, for example after the bridge restarted.
+To reconnect, click the ScriptSync icon next to any script field, or type
+/token in the SN Utils slash box, and keep the helper tab open. After a
+successful command or click on that instance, files held while disconnected
+get one offer to Send now, Show queue or Later. Nothing retries by itself.
 
 ==============================================================================
 3. COMMANDS                                     *nowsync-commands* *:NowSync*
@@ -65,8 +67,8 @@ Records ~
 :NowSync compare-edit   Toggle editing of the other instance. Each :w asks,
                         checks for remote changes and writes directly without
                         a workspace file or queue. If unconfirmed, check the
-                        record before writing again. Use /token to connect
-                        without creating a local file that :w would push.
+                        record before writing again. The slash box option
+                        above connects without creating a local file.
                         Highlight groups are NowSyncCompareLocal,
                         NowSyncCompareRemote and NowSyncCompareEditable.
 :NowSync new {table} {name} [{field}]
@@ -170,7 +172,7 @@ Background scripts ~
 Session ~
 :NowSync switch updateset|application|domain [{name}]
                         Switch the browser session. Pushes follow it.
-:NowSync status         Connection, instance and permissions (snu context).
+:NowSync status         Connection, permissions, update set, state and app.
 :NowSync start|stop|restart|toggle
                         Manage the snu bridge.
 
@@ -291,8 +293,10 @@ No keys are mapped by default. Normal mode: >
 <
 Visual mode: <Plug>(nowsync-bg) and <Plug>(nowsync-run).
 
-`require("nowsync").statusline()` returns the connection and queue counts. It
-asks the local bridge at most once a minute and never the instance.
+`require("nowsync").statusline()` shows connection and queue counts. In a
+synced file it also reads the instance's update set in the background at
+most once a minute. ! marks a default set or one outside "in progress".
+:NowSync status and :NowSync switch refresh the selection.
 
 The User autocommand NowSyncQueue fires when the queue changes.
 
@@ -307,6 +311,14 @@ restart_cmd             Command (table) for :NowSync restart when a service
 push_on_save            true: :w pushes, writes of several files are queued.
                         "always": every write pushes. false: queue only.
                         Default true
+update_set_check        Check before pushing existing files. Default true.
+                        With conflict checks on, unchanged fields skip the
+                        warning. The set question precedes any conflict prompt.
+                        For sets marked !, Cancel or Switch update set keeps
+                        files queued. Save anyway applies to that instance
+                        and set until exit. Timers and :wq hold without
+                        asking. A failed check warns once and allows the
+                        push. Set false to keep only the display.
 conflict_check          Check for instance changes before pushing. Default true
 safe_instance_patterns  Words the instance name must end in (digits may
                         follow), or Lua patterns when an entry has other

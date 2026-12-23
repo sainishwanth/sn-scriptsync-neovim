@@ -15,6 +15,7 @@ M.defaults = {
   -- "always": every write pushes. false: every write is only queued.
   push_on_save = true,
   conflict_check = true,
+  update_set_check = true,
   -- Ask before writing to an instance whose name does not end in one of these words (digits may follow:
   -- acmedev, acme-dev, acmedev2, dev12345). Entries with other characters are Lua patterns for the
   -- lower-case name, e.g. "^dev%-acme$". Set to false to never ask.

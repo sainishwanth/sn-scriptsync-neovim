@@ -108,11 +108,11 @@ local KINDS = {
 KINDS.app = KINDS.application
 
 --- Change the update set, application or domain of the browser session. Pushes follow this selection.
-function M.switch(kind, filter)
+function M.switch(kind, filter, target)
   local k = KINDS[kind or ""]
   if not k then return util.warn("Usage: :NowSync switch updateset|application|domain [name]") end
   if filter and filter:find("^", 1, true) then return util.warn("The name can't contain ^.") end
-  instance.require(function(inst)
+  local function list(inst)
     local query = (filter and filter ~= "") and ("nameLIKE" .. filter .. "^" .. k.query) or k.query
     util.snu({ "query", k.table, query, "--fields", k.fields, "--limit", "500", "--no-links", "--instance", inst, "--json" }, {},
       function(ok, data, res)
@@ -120,7 +120,7 @@ function M.switch(kind, filter)
         local items = data and data.records or {}
         if #items == 0 then return util.warn("No matching " .. k.label .. " on " .. inst .. ".") end
         if data.more then util.warn("Only the first 500 are listed; add part of the name to narrow it down.") end
-        vim.ui.select(items, {
+        require("nowsync.prompt").select(items, {
           prompt = ("Switch %s on %s"):format(k.label, inst),
           format_item = function(r)
             local scope = r.scope or r["application.scope"]
@@ -128,15 +128,21 @@ function M.switch(kind, filter)
           end,
         }, function(r)
           if not r or not path.valid_id(r.sys_id) then return end
-          if not guard.confirm(inst, ("Switch the %s to %s"):format(k.label, r.name), { on = true }) then return end
-          errors.run_reviewed("The switch", { "switch", kind == "app" and "application" or kind, r.sys_id,
-            "--no-reload", "--instance", inst, "--json" }, {}, function(done, d2, r2)
-            if not done then return errors.notify("Switch", d2, r2, { write = true }) end
-            util.notify(("Now using %s '%s' on %s. Reload open browser pages to see it there."):format(k.label, r.name, inst))
-          end)
+          local function switch()
+            errors.run_reviewed("The switch", { "switch", kind == "app" and "application" or kind, r.sys_id,
+              "--no-reload", "--instance", inst, "--json" }, {}, function(done, d2, r2)
+              if not done then return errors.notify("Switch", d2, r2, { write = true }) end
+              require("nowsync.current").refresh(inst, nil, true)
+              util.notify(("Now using %s '%s' on %s. Reload open browser pages to see it there."):format(k.label, r.name, inst))
+            end)
+          end
+          local action = ("Switch the %s to %s"):format(k.label, r.name)
+          if guard.confirm(inst, action, { on = true, accept = switch }) then switch() end
         end)
       end)
-  end)
+  end
+  if target then return list(target) end
+  instance.require(list)
 end
 
 -- Jelly snippets -----------------------------------------------------------------------------------

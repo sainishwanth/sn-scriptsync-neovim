@@ -9,7 +9,7 @@ local M = {}
 
 local batch = {}
 local skip = {}
-local save_all = false
+local save_all, closing = false, false
 local told_sdk = {}
 
 local function cfg() return require("nowsync.config").options end
@@ -21,7 +21,8 @@ function M.skip(file) skip[vim.fs.normalize(file)] = true end
 function M.on_cmdline(line)
   local cmd = line:gsub("^[%s:]*sil%a*!?%s+", ""):match("^[%s:]*(%a+)") or ""
   save_all = false
-  vim.schedule(function() save_all = false end) -- runs after the command itself
+  closing = cmd == "wq" or cmd == "x" or cmd == "xit" or cmd == "exit"
+  vim.schedule(function() save_all, closing = false, false end) -- runs after the command itself
   for _, full in ipairs({ "wall", "wqall", "xall", "bufdo", "argdo", "windo", "tabdo", "cdo", "cfdo", "ldo", "lfdo" }) do
     local short = ({ wall = 2, wqall = 3, xall = 2 })[full] or #full
     if #cmd >= short and full:sub(1, #cmd) == cmd then save_all = true end
@@ -48,7 +49,7 @@ function M.on_write(buf, file)
   for _, w in ipairs(batch) do
     if w.file == file then return end
   end
-  table.insert(batch, { file = file, single = buf == vim.api.nvim_get_current_buf() and not save_all })
+  table.insert(batch, { file = file, closing = closing, single = buf == vim.api.nvim_get_current_buf() and not save_all })
   if #batch == 1 then vim.schedule(M.settle) end
 end
 
@@ -60,7 +61,9 @@ function M.settle(quitting)
   local files = vim.tbl_map(function(w) return w.file end, writes)
   local queue = require("nowsync.queue")
   local mode = cfg().push_on_save
-  if mode == "always" or (mode and #writes == 1 and writes[1].single) then return queue.sync(files) end
+  if mode == "always" or (mode and #writes == 1 and writes[1].single) then
+    return queue.sync(files, { quitting = writes[1].closing })
+  end
 
   if mode and quitting and #vim.api.nvim_list_uis() > 0 then
     if vim.fn.confirm(("Push %s before quitting?"):format(util.plural(#files, "saved file")), "&No\n&Yes", 1) == 2 then
@@ -85,6 +88,6 @@ function M.on_exit()
   queue.persist()
 end
 
-function M.teardown() batch, skip, save_all, told_sdk = {}, {}, false, {} end
+function M.teardown() batch, skip, save_all, closing, told_sdk = {}, {}, false, false, {} end
 
 return M

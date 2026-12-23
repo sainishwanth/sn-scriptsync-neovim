@@ -58,10 +58,13 @@ Run `:checkhealth nowsync` first.
 |---|---|
 | No icon next to script fields | In the SN Utils settings, turn on **VS Code Integration** (on by default) |
 | Click does nothing in Neovim | Look at the helper tab: it may be waiting for you to allow the instance. Close VS Code if it runs ScriptSync, then `:NowSync restart` |
-| "ServiceNow is not connected" or "session expired" | Click the icon on any script field again, or type `/token` in the SN Utils slash box |
+| "ServiceNow is not connected" or "session expired" | Click the ScriptSync icon next to any script field, or type `/token` in the SN Utils slash box, and keep the helper tab open. |
 
 `/token` is useful when you want to connect without opening a script, for example to run `:NowSync pull` after
 the bridge restarted. It also lets SN Utils renew the session by itself for 20 hours, if you allow that.
+
+After a successful command or browser click on that instance, nowsync offers to send files held
+while disconnected. Choose **Send now**, **Show queue** or **Later**. Nothing is resent automatically.
 
 ### Notes
 
@@ -168,6 +171,7 @@ require("nowsync").setup({
   auto_start_bridge = true,
   restart_cmd = nil,                    -- e.g. { "systemctl", "--user", "restart", "snu-bridge" }
   push_on_save = true,                  -- true: :w pushes, :wa queues; "always": both push; false: queue only
+  update_set_check = true,              -- warn before pushing with a default or inactive set
   conflict_check = true,                -- check instance fields before pushing existing records
   -- writes ask for confirmation unless the instance name ends in one of these (digits may follow)
   safe_instance_patterns = { "dev", "uat", "test", "qa", "sbx", "sandbox", "stg", "staging", "pdi" },
@@ -216,8 +220,13 @@ Except for new records, these files are written by SN Utils / snu, not by this p
 
 ## Things to know
 
-- **Update set and scope:** pushes use the update set and application scope currently selected in
-  your browser session. Check both before saving, or set them with `:NowSync switch`.
+- **Update set and scope** appear in `:NowSync status`. The statusline caches the set for a minute.
+  A `!` marks a default set or one outside “in progress”. Pushes check again and hold affected files.
+  With conflict checks on, unchanged fields skip the warning. For changed fields, the update-set
+  question comes before any conflict question. **Save anyway** lasts for that instance and set
+  until Neovim closes. **Switch update set** leaves
+  files queued for a manual push. Timers and `:wq` leave warnings queued without asking.
+  If the check fails, nowsync warns once and continues. `update_set_check = false` keeps the display.
 - **Production guard:** every command that writes to an instance (push, queue, create, run, switch, SDK
   deploy) asks first when the instance name doesn't match `safe_instance_patterns` (for example `acme` =
   acme.service-now.com). `push!` asks too. Create and run always ask. A word like `dev` must be the end of

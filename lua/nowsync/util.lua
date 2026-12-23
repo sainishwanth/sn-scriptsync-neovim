@@ -50,7 +50,7 @@ function M.decode(s)
 end
 
 --- Run snu with args. cb(ok, decoded_json_or_nil, result) is called on the main loop.
---- opts: { cwd, stdin = string }
+--- opts: { cwd, stdin = string, background = no reconnect picker }
 function M.snu(args, opts, cb)
   opts = opts or {}
   local cmd = M.snu_cmd()
@@ -61,7 +61,7 @@ function M.snu(args, opts, cb)
     vim.schedule(function()
       M.log(("snu %s -> %d %s"):format(table.concat(args, " ", 1, math.min(2, #args)), res.code,
         type(data) == "table" and data.code or ""))
-      require("nowsync.status").observe(args, ok, data)
+      require("nowsync.status").observe(args, ok, data, opts.background)
       cb(ok, data, res)
     end)
   end)
