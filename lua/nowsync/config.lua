@@ -36,6 +36,7 @@ M.defaults = {
   -- Disable autoformat (LazyVim / conform) and .editorconfig in synced buffers so saves don't rewrite
   -- whole scripts.
   disable_autoformat = true,
+  lint = true, -- false to disable, or a table of rule codes to turn off
   -- Add a NowSync entry to the right-click menu of synced files.
   context_menu = true,
   -- Keep a marked block with workspace rules up to date in the agent files (AGENTS.md, CLAUDE.md, ...) that

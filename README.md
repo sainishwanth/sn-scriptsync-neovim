@@ -139,6 +139,7 @@ The ones you'll use most:
 | `:NowSync sdk instance [name]` / `open` / `compare` | choose the target / open the `Now.ID` record on this line / compare it with the last build |
 | **Editing help** | |
 | `:NowSync types` / `metadata` / `schema <table>` / `schema!` | API types / instance names / columns of a table / with choice values |
+| `:NowSync lint` | toggle local JavaScript diagnostics for this session |
 | `:NowSync snippet [name]` | insert a Jelly snippet |
 | `:NowSync screenshot [url]` | capture a page |
 | `:NowSync info` / `workspace` | overview and settings / open the folder |
@@ -175,11 +176,30 @@ require("nowsync").setup({
   focus_cmd = nil,                      -- command to raise the Neovim window after opening a file
   log_file = "~/.sn-scriptsync/snu-bridge.log",
   disable_autoformat = true,            -- no format-on-save or .editorconfig rewriting whole scripts
+  lint = true,                          -- false to disable, or e.g. { ["debug-log"] = false }
   context_menu = true,                  -- NowSync entries in the right-click menu
   agent_instructions = false,           -- keep the marked block in existing agent files up to date
   log_level = nil,                      -- true: log commands and outcomes (never content)
 })
 ```
+
+### Local script warnings
+
+Synced JavaScript buffers get hints and warnings as you edit. Checks run locally using the
+JavaScript Tree-sitter parser when available, with a tokenizer as fallback. They never block saves.
+
+| Code | Check |
+|---|---|
+| `current-update` | `current.update()` in a business rule |
+| `row-count` | A query used only for `getRowCount()` where GlideAggregate could count instead |
+| `sys-id` | A quoted 32-digit hexadecimal ID |
+| `loop-query` | GlideRecord `query()` or `get()` inside a loop |
+| `debug-log` | `gs.log`, `gs.print` or `console.log` calls |
+| `client-sync` | `getXMLWait()` or `new GlideRecord()` in client scripts |
+
+Use `// nowsync-ignore debug-log` on the same or preceding line to silence one rule, or
+`// nowsync-ignore` for all rules. The query checks look for simple local GlideRecord declarations
+and may skip indirect calls.
 
 ## Workspace layout
 
