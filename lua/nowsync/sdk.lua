@@ -9,7 +9,7 @@ local instance = require("nowsync.instance")
 
 local M = {}
 
-local running = {} -- project -> what is running
+local running = {} -- util.path_key(project) -> what is running
 
 local function choice_file() return vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "sdk.json") end
 
@@ -79,7 +79,7 @@ local function check_bridge(project, cb)
     if not up then return util.warn("The snu bridge is not running. :NowSync start") end
     local cwd = bridge.bridge_cwd(st.pid)
     local real = vim.uv.fs_realpath(project)
-    if cwd and real and not vim.startswith(real .. "/", vim.fs.normalize(cwd) .. "/") then
+    if cwd and real and not util.is_within(real, cwd) then
       return util.error(("%s is outside the bridge folder %s, so snu would refuse it. Move or clone the project there; a "
         .. "symlink does not work."):format(real, cwd))
     end
@@ -93,11 +93,11 @@ local function choices() return util.read_json(choice_file()) or {} end
 
 local function set_choice(project, name)
   local c = choices()
-  c[project] = name
+  c[util.path_key(project)] = name
   util.write_file(choice_file(), util.encode_map(c), true)
 end
 
-local function target(p) return choices()[p.dir] or p.link end
+local function target(p) return choices()[util.path_key(p.dir)] or p.link end
 
 --- :NowSync sdk instance [name]
 function M.choose(project, name, cb)
@@ -132,7 +132,7 @@ local function saved(project)
   local dirty = {}
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     if vim.bo[b].modified and vim.bo[b].buftype == ""
-      and vim.startswith(vim.fs.normalize(vim.api.nvim_buf_get_name(b)), project .. "/") then
+      and util.is_within(vim.api.nvim_buf_get_name(b), project) then
       table.insert(dirty, b)
     end
   end
@@ -151,10 +151,11 @@ local function prepare(what, project_dir, cb)
   find(function(project)
     local p = M.describe(project)
     if p.problem then return util.error("NOW SDK app " .. p.name .. ": " .. p.problem) end
-    if running[project] then return util.warn(("%s of %s is still running."):format(running[project], p.name)) end
+    local key = util.path_key(project)
+    if running[key] then return util.warn(("%s of %s is still running."):format(running[key], p.name)) end
     check_bridge(project, function(real)
       with_target(p, function(inst)
-        if running[project] then return end
+        if running[key] then return end
         if not saved(project) then return end
         cb(p, real, inst)
       end)
@@ -163,10 +164,11 @@ local function prepare(what, project_dir, cb)
 end
 
 local function run(what, p, args, cb)
-  if running[p.dir] then return util.warn(("%s of %s is still running."):format(running[p.dir], p.name)) end
-  running[p.dir] = what
+  local key = util.path_key(p.dir)
+  if running[key] then return util.warn(("%s of %s is still running."):format(running[key], p.name)) end
+  running[key] = what
   util.snu(args, {}, function(ok, data, res)
-    running[p.dir] = nil
+    running[key] = nil
     cb(ok, type(data) == "table" and data or {}, res)
   end)
 end
@@ -408,10 +410,11 @@ function M.status()
         if p.problem then add("Problem: " .. p.problem, nil, "DiagnosticError") end
         add("Folder       " .. project)
         add("SDK          " .. (p.sdk or "not installed"))
-        add("Instance     " .. (target(p) or "not chosen") .. (choices()[project] and "  (chosen here)" or ""))
+        add("Instance     " .. (target(p) or "not chosen") .. (choices()[util.path_key(project)] and "  (chosen here)" or ""))
         add("Last deploy  " .. when(p.deployed and p.deployed.deployedAt) .. (p.deployed and " to " .. tostring(p.deployed.instance) or ""))
         add("Last pull    " .. when(p.pulled and p.pulled.pulledAt) .. (p.pulled and " from " .. tostring(p.pulled.instance) or ""))
-        if running[project] then add(running[project] .. " is running", nil, "DiagnosticHint") end
+        local busy = running[util.path_key(project)]
+        if busy then add(busy .. " is running", nil, "DiagnosticHint") end
         local t = p.deployed and epoch(p.deployed.deployedAt)
         if t then
           local files = changed_since(project, t)

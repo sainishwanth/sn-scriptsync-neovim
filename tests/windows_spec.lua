@@ -48,7 +48,8 @@ process.exit(r.status ?? 1);
   if windows then
     vim.env.PATH = dir .. ";" .. env_path
     vim.fn.exepath, vim.fn.executable = exepath, executable
-    assert(vim.fs.normalize(exepath("snu")) == paths.snu)
+    -- PATHEXT can decide the case of the extension, so compare the file and not its spelling
+    eq("the shim is found on PATH", vim.uv.fs_realpath(exepath("snu")), vim.uv.fs_realpath(paths.snu))
   end
   local args = { "query", 'name=A B^x=1 & %PATH% | "quoted"' }
   assert(vim.deep_equal(util.snu_cmd(), { node, entry }))

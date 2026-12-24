@@ -174,6 +174,17 @@ function M.normalize(file, root)
   return file
 end
 
+--- One spelling per file or folder, for comparing and as a key. Not for display or commands.
+function M.path_key(p)
+  if M.is_windows() then p = p:gsub("\\", "/"):lower() end
+  return vim.fs.normalize(p)
+end
+
+--- Whether `file` is `dir` or below it.
+function M.is_within(file, dir)
+  return vim.startswith(M.path_key(file) .. "/", M.path_key(dir):gsub("/$", "") .. "/")
+end
+
 local function windows_name(s)
   if s:find('[<>?"|*%c]') or s:find("[. ]$") then return false end
   local base = s:match("^[^.]*"):gsub(" +$", ""):upper()

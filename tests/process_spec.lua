@@ -20,7 +20,9 @@ end
 T.fresh()
 local f = T.file("irmdev/global/sys_script_include/A.script.js", "a")
 local res = child({ "NowSync info", "checkhealth nowsync", "helptags " .. vim.fn.fnameescape(repo .. "/doc"), "qa!" })
-eq("loads and quits cleanly", { res.code, (res.stderr:gsub("checkhealth: [^\n]*", ""):gsub("%s+$", "")) }, { 0, "" })
+-- Neovim itself reports :checkhealth progress on stderr, worded differently in 0.10
+eq("loads and quits cleanly", { res.code, (res.stderr:gsub("checkhealth: [^\n]*", "")
+  :gsub("Running healthchecks%.%.%.", ""):gsub("%s+$", "")) }, { 0, "" })
 
 T.fresh()
 f = T.file("irmdev/global/sys_script_include/A.script.js", "a")
@@ -54,7 +56,8 @@ local e = require("nowsync.queue").get(f)
 eq("failed push comes back held", e and e.state, "held")
 ok("the user is told", T.wait(function() return T.noted("earlier session") end))
 
--- the real confirm dialog with real keys, in a terminal
+-- The real confirm dialog with real keys, in a terminal. The child records the question itself: on Windows its
+-- screen can go to the output of this process instead of on_stdout.
 local function press_guard(key)
   T.fresh()
   local file = T.file("irm/global/sys_script_include/A.script.js", "a")
@@ -65,15 +68,24 @@ local function press_guard(key)
     vim.opt.swapfile = false
     require("nowsync").setup({ root = %q, auto_start_bridge = false, open_on_push = false, monitor_external = false,
       log_file = %q, snu_cmd = { vim.v.progpath, "-l", %q } })
-  ]]):format(repo, T.root, T.log, repo .. "/tests/stub_snu.lua"))
-  local out = ""
+    local confirm = vim.fn.confirm
+    vim.fn.confirm = function(msg, ...)
+      local fd = assert(io.open(%q, "wb"))
+      fd:write(msg)
+      fd:close()
+      return confirm(msg, ...)
+    end
+  ]]):format(repo, T.root, T.log, repo .. "/tests/stub_snu.lua", T.stub .. "/asked"))
   local job = vim.fn.jobstart({ vim.v.progpath, "-u", T.stub .. "/keys.lua", file }, {
     pty = true, width = 100, height = 30, env = { TERM = "xterm-256color" },
-    on_stdout = function(_, d) out = out .. table.concat(d, "\n") end,
+    on_stdout = function() end,
   })
   T.settle(600)
   vim.fn.chansend(job, ":w\r")
-  local asked = T.wait(function() return out:find("This does not look like a dev/test instance", 1, true) end)
+  local asked = T.wait(function()
+    return (T.read(T.stub .. "/asked") or ""):find("This does not look like a dev/test instance", 1, true)
+  end)
+  T.settle() -- the dialog opens right after the question is recorded
   vim.fn.chansend(job, key)
   T.settle(700)
   vim.fn.chansend(job, "\r\27:qa!\r")

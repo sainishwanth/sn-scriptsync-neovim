@@ -13,7 +13,7 @@ local function sdk(h, bridge_cwd, ctx)
   h.info(("%s (%s) in %s"):format(p.name, p.scope, p.dir))
   if p.problem then h.error(p.problem) else h.ok("NOW SDK " .. p.sdk) end
   local real = vim.uv.fs_realpath(p.dir) or p.dir
-  if bridge_cwd and not vim.startswith(real .. "/", vim.fs.normalize(bridge_cwd) .. "/") then
+  if bridge_cwd and not require("nowsync.util").is_within(real, bridge_cwd) then
     h.error("The project is outside the bridge folder " .. bridge_cwd, { "Move or clone it there; a symlink does not work" })
   end
   if not vim.fs.find(".git", { upward = true, path = p.dir })[1] then
