@@ -10,7 +10,7 @@ to inspect the current settings. For offline help on one option, try
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `root` | `~/Documents/sn-scriptsync` | Workspace and working directory for a bridge started by the plugin. |
-| `snu_cmd` | `nil` | Executable name or argument list. Tries `snu` on PATH, then `npx -y @snutils/snu@latest`, which may download the CLI. |
+| `snu_cmd` | `nil` | Executable name or argument list. Tries `snu` on PATH, then `npx -y @snutils/snu@latest`, which may download the CLI. Windows has no `npx` fallback: install `snu` or set this option. |
 | `auto_start_bridge` | `true` | Start `snu serve --detach` if needed. |
 | `restart_cmd` | `nil` | Argument list for a service manager. Otherwise restart stops and starts the bridge. See [Linux services](../extras/linux/README.md). |
 | `open_on_push` | `true` | Open files received from browser clicks. The bridge still writes files when this is off. |

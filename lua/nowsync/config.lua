@@ -4,7 +4,8 @@ local M = {}
 M.defaults = {
   -- Folder the bridge writes scripts into: <root>/<instance>/<scope>/<table>/<name>.<field>.<ext>
   root = vim.fn.expand("~/Documents/sn-scriptsync"),
-  -- Command used to run the SN Utils CLI. nil = `snu` if on PATH, else `npx -y @snutils/snu@latest`.
+  -- Command used to run the SN Utils CLI. nil = `snu` if on PATH, else `npx -y @snutils/snu@latest`
+  -- (Linux and macOS; Windows needs snu installed).
   snu_cmd = nil,
   -- Start the snu bridge (in `root`) automatically when Neovim starts, if none is running.
   auto_start_bridge = true,

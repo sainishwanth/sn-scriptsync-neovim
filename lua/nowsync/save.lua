@@ -15,7 +15,7 @@ local told_sdk = {}
 local function cfg() return require("nowsync.config").options end
 
 --- The next write of this file is pushed by the caller.
-function M.skip(file) skip[vim.fs.normalize(file)] = true end
+function M.skip(file) skip[util.normalize(file)] = true end
 
 --- Typed command line, seen just before it runs.
 function M.on_cmdline(line)
@@ -31,7 +31,7 @@ end
 
 --- file = the path that was written; with `:w other/path` that is not the buffer's own file.
 function M.on_write(buf, file)
-  file = vim.fs.normalize(vim.fn.fnamemodify(file, ":p"))
+  file = util.normalize(vim.fn.fnamemodify(file, ":p"))
   local info = path.parse(file)
   if not info then
     local project = path.sdk_project(file)

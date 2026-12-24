@@ -158,7 +158,7 @@ local function schedule(buf)
   if not enabled or not api.nvim_buf_is_loaded(buf) then return end
   local file = api.nvim_buf_get_name(buf)
   if vim.bo[buf].buftype ~= "" or not file:match("%.js$") then return end
-  if not vim.startswith(vim.fs.normalize(file), root) then return end
+  if not vim.startswith(require("nowsync.util").normalize(file), root) then return end
   local timer
   timer = vim.defer_fn(function()
     if pending[buf] ~= timer then return end

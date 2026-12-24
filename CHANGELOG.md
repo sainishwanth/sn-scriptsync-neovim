@@ -4,6 +4,10 @@
 
 ### Added
 
+- Start `snu` on Windows through Node, so query arguments arrive unchanged,
+  and handle Windows paths and file names. Windows and macOS remain
+  untested with a real browser and instance.
+- Run the offline tests on Linux, Windows and macOS in CI.
 - Open scripts from browser clicks, push on save and review outside changes
   in Pending Saves. Optional Linux services can launch Neovim on demand.
 - Show the current update set and warn about Default and inactive sets.

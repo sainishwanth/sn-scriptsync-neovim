@@ -3,6 +3,7 @@
 --   <root>/<instance>/<scope>/<table>/<name>/<field>.<ext>   (folder tables, e.g. sp_widget)
 --   <root>/<instance>/<scope>/sp_widget/<widget>/sp_ng_template/template^<name>^<sys_id>.html
 -- and <table>/_map.json  { "<name>": "<sys_id>" }.
+local util = require("nowsync.util")
 local M = {}
 
 M.FOLDER_TABLES = { sp_widget = true, sp_header_footer = true, sys_ui_page = true }
@@ -17,8 +18,11 @@ M.NOT_TABLES = {
 }
 
 local function normalize(root, path)
-  root = vim.fs.normalize(root or require("nowsync.config").options.root)
-  path = vim.fs.normalize(path)
+  root = root or require("nowsync.config").options.root
+  if util.is_windows() then root = root:gsub("\\", "/") end
+  root = vim.fs.normalize(root)
+  if util.is_windows() then root = root:gsub("/$", "") end
+  path = util.normalize(path, root)
   if path:sub(1, #root + 1) ~= root .. "/" then return root, nil, path end
   return root, path:sub(#root + 2), path
 end

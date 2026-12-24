@@ -1,6 +1,6 @@
 -- Stand-in for the snu CLI: `nvim -l tests/stub_snu.lua <args>`. Never talks to anything.
 -- $NOWSYNC_STUB_DIR/rules.json : [{ match, code?, out?, err?, delay?, once?, write? }], first match wins
--- $NOWSYNC_STUB_DIR/calls.log  : one JSON line per call { args, stdin, t0, t1 }
+-- $NOWSYNC_STUB_DIR/calls/*.json  : one file per call { args, stdin, t0, t1 }, named by time
 local dir = assert(os.getenv("NOWSYNC_STUB_DIR"), "NOWSYNC_STUB_DIR not set")
 local args = {}
 for i = 1, #arg do args[i] = arg[i] end
@@ -10,7 +10,19 @@ local t0 = vim.uv.hrtime()
 local function has(flag) return vim.tbl_contains(args, flag) end
 
 local stdin
-if (line:match("^record update") or line:match("^record create%-many") or line:match("^run")) and not has("--file") then stdin = io.read("*a") or "" end
+if (line:match("^record update") or line:match("^record create%-many") or line:match("^run")) and not has("--file") then
+  -- Read the pipe as bytes, bypassing Windows text-mode CRLF conversion.
+  local chunks = {}
+  while true do
+    local chunk, err = vim.uv.fs_read(0, 65536, -1)
+    if not chunk or chunk == "" then
+      assert(not err or err:match("^EPIPE"), err)
+      break
+    end
+    table.insert(chunks, chunk)
+  end
+  stdin = table.concat(chunks)
+end
 
 local function slurp(p)
   local fd = io.open(p, "rb")
@@ -49,9 +61,14 @@ if not out and not rule.err then
   end
 end
 
-local fd = assert(io.open(dir .. "/calls.log", "a"))
-fd:write(vim.json.encode({ args = args, stdin = stdin, t0 = t0, t1 = vim.uv.hrtime() }) .. "\n")
+-- One file per call, renamed into place: appends from parallel processes can overwrite each other on Windows.
+local t1 = vim.uv.hrtime()
+local call = ("%s/calls/%020d-%d.json"):format(dir, t1, vim.uv.os_getpid())
+vim.fn.mkdir(dir .. "/calls", "p")
+local fd = assert(io.open(call .. ".part", "wb"))
+fd:write(vim.json.encode({ args = args, stdin = stdin, t0 = t0, t1 = t1 }))
 fd:close()
+assert(vim.uv.fs_rename(call .. ".part", call))
 
 if rule.err then
   io.stderr:write(type(rule.err) == "string" and rule.err or vim.json.encode(rule.err))

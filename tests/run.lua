@@ -1,11 +1,17 @@
 -- Headless tests: nvim -l tests/run.lua [spec name]   (from the repo root)
 -- Every snu call goes to tests/stub_snu.lua; no bridge or instance is ever contacted.
-local repo = vim.fn.getcwd()
+local function canonical(path)
+  return vim.fs.normalize(assert(vim.uv.fs_realpath(path)))
+end
+
+local repo = canonical(vim.fn.getcwd())
 vim.opt.rtp:prepend(repo)
-vim.cmd.source(repo .. "/plugin/nowsync.lua")
+vim.cmd.source(vim.fn.fnameescape(repo .. "/plugin/nowsync.lua"))
 
 -- Private state/cache dirs, set before any plugin module reads stdpath().
 local base = vim.fn.tempname()
+vim.fn.mkdir(base, "p")
+base = canonical(base)
 for _, k in ipairs({ "STATE", "CACHE", "DATA", "CONFIG" }) do
   vim.env["XDG_" .. k .. "_HOME"] = base .. "/" .. k:lower()
   vim.fn.mkdir(vim.fn.stdpath(k:lower()), "p")
@@ -75,9 +81,13 @@ end
 
 --- Recorded snu calls whose command line contains `match`.
 function T.calls(match)
-  local out = {}
-  for line in (T.read(T.stub .. "/calls.log") or ""):gmatch("[^\n]+") do
-    local c = vim.json.decode(line)
+  local out, files = {}, {}
+  for name in vim.fs.dir(T.stub .. "/calls") do
+    if name:match("%.json$") then table.insert(files, name) end
+  end
+  table.sort(files)
+  for _, name in ipairs(files) do
+    local c = vim.json.decode(T.read(T.stub .. "/calls/" .. name))
     c.line = table.concat(c.args, " ")
     if not match or c.line:find(match, 1, true) then table.insert(out, c) end
   end
@@ -101,11 +111,12 @@ function T.fresh(opts)
   T.root, T.stub = vim.fn.tempname() .. "/ws", vim.fn.tempname()
   vim.fn.mkdir(T.root, "p")
   vim.fn.mkdir(T.stub, "p")
-  T.root = vim.uv.fs_realpath(T.root)
+  T.root, T.stub = canonical(T.root), canonical(T.stub)
   T.log = T.stub .. "/bridge.log"
   vim.env.NOWSYNC_STUB_DIR = T.stub
   T.notes, T.prompts, T.answers, T.picks, T.opened, T.inputs = {}, {}, {}, {}, {}, {}
   T.rules({})
+  T.snu_cmd = require("nowsync.util").snu_cmd
   require("nowsync.util").snu_cmd = function() return { vim.v.progpath, "-l", repo .. "/tests/stub_snu.lua" } end
   require("nowsync").setup(vim.tbl_extend("force", {
     root = T.root,

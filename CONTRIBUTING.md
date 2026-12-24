@@ -16,6 +16,17 @@ offline. Add cases in `tests/*_spec.lua` and use `T.fresh()` for plugin
 tests. The process spec builds ignored `doc/tags`. The docs spec builds
 tags only on a temporary copy.
 
+## Windows process tests
+
+The fake npm package needs Node on PATH. On Neovim 0.13.0 the installed
+runtime uses `$VIMRUNTIME/lua/vim/_core/system.lua`. On Windows, `spawn`
+calls `exepath`, converts separators and passes the executable to
+`uv.spawn` with the remaining arguments separate. There is no batch
+interpreter in that Lua path. An executable lookup alone cannot prove
+a shim starts. The 0.10 runtime (`lua/vim/_system.lua`) was unavailable
+locally, so its Windows lookup, shim launch and quoting remain unverified.
+The Ubuntu 0.10 job checks Linux compatibility only.
+
 ## Regenerate the screenshots
 
 1. Put Neovim, Python 3, tmux and Chrome or Chromium on your PATH.

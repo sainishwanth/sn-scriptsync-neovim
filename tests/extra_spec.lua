@@ -232,7 +232,7 @@ f = T.file(D .. "A.script.js")
 vim.cmd("enew")
 T.rules({ { match = "browser form", out = { success = true, table = "sys_script_include", sysId = T.ID, isNewRecord = false } } })
 vim.cmd("NowSync grab")
-ok("grab opens the local file", T.wait(function() return vim.api.nvim_buf_get_name(0) == f end))
+ok("grab opens the local file", T.wait(function() return vim.fs.normalize(vim.api.nvim_buf_get_name(0)) == f end))
 
 -- pages
 vim.cmd("NowSync go incident.do?sys_id=-1")

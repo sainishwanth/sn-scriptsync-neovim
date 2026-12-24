@@ -22,17 +22,36 @@ function M.log(msg)
   fd:close()
 end
 
---- Command prefix for the SN Utils CLI.
+--- Resolve a global npm shim to Node and its script, so no argument passes through cmd.exe.
+function M.npm_cmd(name)
+  if not M.is_windows() then return { name } end
+  local shim = vim.fn.exepath(name)
+  if shim:lower():match("%.exe$") then return { shim } end
+  local node = vim.fn.exepath("node.exe")
+  local err = "Cannot resolve " .. name .. " to Node.js. Check the npm installation or set snu_cmd to a Node command."
+  if shim == "" or node == "" then return nil, err end
+  local dir = vim.fs.dirname(vim.fs.normalize((shim:gsub("\\", "/"))))
+  local pkg = dir .. "/node_modules" .. (name == "snu" and "/@snutils/snu" or "/npm")
+  local manifest = M.read_json(pkg .. "/package.json")
+  local bin = manifest and manifest.bin
+  if type(bin) == "table" then bin = bin[name] end
+  if type(bin) == "string" and bin:lower():match("%.[cm]?js$") then
+    local entry = vim.fs.normalize(pkg .. "/" .. bin)
+    if vim.startswith(entry, pkg .. "/") and vim.fn.filereadable(entry) == 1 then return { node, entry } end
+  end
+  return nil, err
+end
+
+--- Command prefix for the SN Utils CLI, or nil and a reason.
 function M.snu_cmd()
   local cfg = require("nowsync.config").options
   if cfg.snu_cmd then
     return type(cfg.snu_cmd) == "table" and vim.deepcopy(cfg.snu_cmd) or { cfg.snu_cmd }
   end
-  if vim.fn.executable("snu") == 1 then
-    return { "snu" }
-  end
-  local npx = M.is_windows() and "npx.cmd" or "npx"
-  return { npx, "-y", "@snutils/snu@latest" }
+  if vim.fn.executable("snu") == 1 then return M.npm_cmd("snu") end
+  if not M.is_windows() then return { "npx", "-y", "@snutils/snu@latest" } end
+  -- npx starts snu through a shell on Windows, which would change query arguments.
+  return nil, "snu not found. Run `npm install -g @snutils/snu`, then restart Neovim, or set snu_cmd."
 end
 
 --- Decode JSON that may be preceded by plain diagnostic lines. null becomes nil.
@@ -53,7 +72,10 @@ end
 --- opts: { cwd, stdin = string, background = no reconnect picker }
 function M.snu(args, opts, cb)
   opts = opts or {}
-  local cmd = M.snu_cmd()
+  local cmd, reason = M.snu_cmd()
+  if not cmd then
+    return vim.schedule(function() cb(false, nil, { code = -1, stdout = "", stderr = reason }) end)
+  end
   vim.list_extend(cmd, args)
   local ok_spawn, err = pcall(vim.system, cmd, { text = true, cwd = opts.cwd, stdin = opts.stdin }, function(res)
     local ok = res.code == 0
@@ -142,10 +164,39 @@ function M.hash(s)
   return ok and h or s
 end
 
+--- Keep the configured root spelling for queue keys, without changing record names.
+function M.normalize(file, root)
+  if not M.is_windows() then return vim.fs.normalize(file) end
+  file = vim.fs.normalize((file:gsub("\\", "/")))
+  root = root or require("nowsync.config").options.root
+  local prefix = root:gsub("/$", "") .. "/"
+  if file:sub(1, #prefix):lower() == prefix:lower() then return prefix .. file:sub(#prefix + 1) end
+  return file
+end
+
+--- One spelling per file or folder, for comparing and as a key. Not for display or commands.
+function M.path_key(p)
+  if M.is_windows() then p = p:gsub("\\", "/"):lower() end
+  return vim.fs.normalize(p)
+end
+
+--- Whether `file` is `dir` or below it.
+function M.is_within(file, dir)
+  return vim.startswith(M.path_key(file) .. "/", M.path_key(dir):gsub("/$", "") .. "/")
+end
+
+local function windows_name(s)
+  if s:find('[<>?"|*%c]') or s:find("[. ]$") then return false end
+  local base = s:match("^[^.]*"):gsub(" +$", ""):upper()
+  base = base:gsub("¹", "1"):gsub("²", "2"):gsub("³", "3")
+  return base ~= "CON" and base ~= "PRN" and base ~= "AUX" and base ~= "NUL"
+    and base ~= "CONIN$" and base ~= "CONOUT$" and not base:match("^COM[1-9]$") and not base:match("^LPT[1-9]$")
+end
+
 --- A single safe path segment (used for every name that comes from outside).
 function M.is_segment(s)
   return type(s) == "string" and s ~= "" and s ~= "." and s ~= ".." and not s:find("[/\\%z:]")
-    and s:sub(1, 1) ~= "~"
+    and s:sub(1, 1) ~= "~" and (not M.is_windows() or windows_name(s))
 end
 
 --- Resolve a workspace-relative path from snu output. nil when it escapes the workspace.
@@ -155,25 +206,26 @@ function M.in_root(rel)
     if not M.is_segment(seg) then return nil end
   end
   local root = require("nowsync.config").options.root
-  local file = root .. "/" .. rel:gsub("\\", "/")
+  local file = root:gsub("/$", "") .. "/" .. rel:gsub("\\", "/")
   local real, real_root = vim.uv.fs_realpath(file), vim.uv.fs_realpath(root)
-  if real and real_root and vim.fs.normalize(real):sub(1, #vim.fs.normalize(real_root) + 1)
-    ~= vim.fs.normalize(real_root) .. "/" then
-    return nil
+  if real and real_root then
+    local prefix = vim.fs.normalize(real_root):gsub("/$", "") .. "/"
+    if not vim.startswith(M.normalize(real, prefix), prefix) then return nil end
   end
   return file
 end
 
 --- Make a value safe to use as a file name (same visible result as snu's own naming).
 function M.file_name(name)
-  return (name:gsub("[^%w%._%-%+]", ""):gsub("%.", "-"))
+  local file = (name:gsub("[^%w%._%-%+]", ""):gsub("%.", "-"))
+  return M.is_windows() and not windows_name(file) and "" or file
 end
 
 --- The loaded buffer showing `file`, or nil. (bufnr() would treat the path as a pattern.)
 function M.buf_for(file)
-  file = vim.fs.normalize(file)
+  file = M.normalize(file)
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(b) and vim.fs.normalize(vim.api.nvim_buf_get_name(b)) == file then return b end
+    if vim.api.nvim_buf_is_loaded(b) and M.normalize(vim.api.nvim_buf_get_name(b)) == file then return b end
   end
 end
 

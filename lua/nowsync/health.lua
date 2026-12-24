@@ -13,7 +13,7 @@ local function sdk(h, bridge_cwd, ctx)
   h.info(("%s (%s) in %s"):format(p.name, p.scope, p.dir))
   if p.problem then h.error(p.problem) else h.ok("NOW SDK " .. p.sdk) end
   local real = vim.uv.fs_realpath(p.dir) or p.dir
-  if bridge_cwd and not vim.startswith(real .. "/", vim.fs.normalize(bridge_cwd) .. "/") then
+  if bridge_cwd and not require("nowsync.util").is_within(real, bridge_cwd) then
     h.error("The project is outside the bridge folder " .. bridge_cwd, { "Move or clone it there; a symlink does not work" })
   end
   if not vim.fs.find(".git", { upward = true, path = p.dir })[1] then
@@ -46,17 +46,19 @@ function M.check()
     h.error("Node.js not found. snu (the SN Utils CLI) needs Node.js 20+.")
   end
 
+  local prefix, err = util.snu_cmd()
+  if not prefix then return h.error(err) end
   if cfg.snu_cmd then
-    h.ok("snu command: " .. table.concat(util.snu_cmd(), " "))
+    h.ok("snu command: " .. table.concat(prefix, " "))
   elseif vim.fn.executable("snu") == 1 then
-    h.ok("snu on PATH: " .. vim.trim(vim.fn.system({ "snu", "--version" })))
+    h.ok("snu on PATH: " .. vim.trim(vim.fn.system(vim.list_extend(vim.list_slice(prefix), { "--version" }))))
   else
     h.warn("snu not on PATH; falling back to `npx -y @snutils/snu@latest` (slower).",
       { "npm install -g @snutils/snu" })
   end
 
   local function snu(...)
-    local cmd = util.snu_cmd()
+    local cmd = vim.list_slice(prefix)
     vim.list_extend(cmd, { ... })
     local ok, proc = pcall(vim.system, cmd, { text = true })
     return ok and util.decode(proc:wait(20000).stdout) or nil

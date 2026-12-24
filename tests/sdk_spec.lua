@@ -139,3 +139,31 @@ vim.cmd("NowSync sdk instance otherdev")
 vim.cmd("NowSync sdk status")
 ok("panel", lines():find("Demo  x_demo  1.0.0", 1, true) and lines():find("otherdev", 1, true) and lines():find("Util", 1, true)
   and lines():find("src/x.now.ts", 1, true))
+
+-- Windows: realpath returns native separators, and one folder can be spelled in more than one case
+p = project()
+local util, realpath = require("nowsync.util"), vim.uv.fs_realpath
+util.is_windows = function() return true end
+vim.uv.fs_realpath = function(f)
+  local r = realpath(f)
+  return r and (r:gsub("/", "\\"))
+end
+T.rules({ STATUS, { match = "sdk deploy", out = { installed = true, app = { version = "1" } } } })
+vim.cmd("NowSync sdk deploy")
+ok("native separators are inside the bridge folder", T.wait(function() return T.noted("Deployed Demo") end, 2000))
+local alias = T.root .. "/apps/DEMO"
+vim.uv.fs_symlink(p, alias) -- already the same folder where names ignore case
+vim.cmd("NowSync sdk instance otherdev")
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "unsaved" })
+require("nowsync.sdk").deploy(alias)
+ok("unsaved file found in another case", T.wait(function() return #T.prompts == 1 end, 2000))
+T.settle()
+eq("cancel stops the deploy", #T.calls("sdk deploy"), 1)
+T.answers = { 3 }
+require("nowsync.sdk").deploy(alias)
+ok("chosen instance kept in another case", T.wait(function() return #T.calls("--instance otherdev") == 1 end, 2000))
+require("nowsync.bridge").bridge_cwd = function() return T.root .. "/app" end
+T.wait(function() return #vim.tbl_filter(function(n) return n.msg:find("Deployed", 1, true) end, T.notes) == 2 end)
+require("nowsync.sdk").deploy(p)
+ok("a sibling folder with the same prefix is outside", T.wait(function() return T.noted("outside the bridge folder") end))
+vim.uv.fs_realpath = realpath
