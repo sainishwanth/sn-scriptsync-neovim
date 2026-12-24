@@ -81,9 +81,13 @@ end
 
 --- Recorded snu calls whose command line contains `match`.
 function T.calls(match)
-  local out = {}
-  for line in (T.read(T.stub .. "/calls.log") or ""):gmatch("[^\n]+") do
-    local c = vim.json.decode(line)
+  local out, files = {}, {}
+  for name in vim.fs.dir(T.stub .. "/calls") do
+    if name:match("%.json$") then table.insert(files, name) end
+  end
+  table.sort(files)
+  for _, name in ipairs(files) do
+    local c = vim.json.decode(T.read(T.stub .. "/calls/" .. name))
     c.line = table.concat(c.args, " ")
     if not match or c.line:find(match, 1, true) then table.insert(out, c) end
   end
