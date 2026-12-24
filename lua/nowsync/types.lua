@@ -86,8 +86,9 @@ end
 function M.install()
   local root = cfg().root
   vim.fn.mkdir(root, "p")
-  local npm = util.is_windows() and "npm.cmd" or "npm"
-  if vim.fn.executable(npm) == 0 then
+  local npm, err = util.npm_cmd("npm")
+  if not npm then return util.error(err) end
+  if vim.fn.executable(npm[1]) == 0 then
     util.notify("npm not found; install Node.js 20+ first.", vim.log.levels.ERROR)
     return
   end
@@ -95,7 +96,8 @@ function M.install()
     write(root .. "/package.json", '{\n  "name": "sn-scriptsync-workspace",\n  "private": true\n}\n')
   end
   util.notify("Installing @servicenow/glide types into " .. root .. " ...")
-  vim.system({ npm, "install", "--save-dev", "--no-audit", "--no-fund", "@servicenow/glide" }, { cwd = root, text = true },
+  vim.list_extend(npm, { "install", "--save-dev", "--no-audit", "--no-fund", "@servicenow/glide" })
+  vim.system(npm, { cwd = root, text = true },
     function(res)
       vim.schedule(function()
         if res.code ~= 0 then

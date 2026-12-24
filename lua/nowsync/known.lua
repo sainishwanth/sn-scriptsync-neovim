@@ -7,11 +7,11 @@ local M = {}
 
 local hashes = {}
 
-function M.get(file) return hashes[vim.fs.normalize(file)] end
+function M.get(file) return hashes[util.normalize(file)] end
 
 --- Remember the current disk content (or the given hash) as accounted for.
 function M.mark(file, hash)
-  file = vim.fs.normalize(file)
+  file = util.normalize(file)
   if not hash then
     local data = util.read_file(file)
     hash = data and util.hash(data)
@@ -30,7 +30,7 @@ end
 
 -- One atomic file per workspace file and target. A remap must not inherit another record's version.
 local function state(file, id)
-  local key = vim.fn.sha256(vim.json.encode({ vim.fs.normalize(file), id }))
+  local key = vim.fn.sha256(vim.json.encode({ util.normalize(file), id }))
   return vim.fs.joinpath(vim.fn.stdpath("state"), "nowsync", "known", key)
 end
 
@@ -56,7 +56,7 @@ end
 
 --- Keep exact session hashes for refresh and the monitor, comparison hashes for pushes.
 function M.synced(file, hash, text, id)
-  file = vim.fs.normalize(file)
+  file = util.normalize(file)
   text = text or util.read_file(file)
   local actual = text and util.hash(text)
   instance[file] = M.mark(file, hash or actual)
@@ -71,7 +71,7 @@ end
 
 --- True when `text` is what this session last saw on the instance for the file.
 function M.is_synced(file, text)
-  local hash = instance[vim.fs.normalize(file)]
+  local hash = instance[util.normalize(file)]
   return hash ~= nil and text ~= nil and util.hash(text) == hash
 end
 

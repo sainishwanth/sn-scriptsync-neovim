@@ -113,7 +113,7 @@ eq("asked, default keeps the file", { #T.prompts, T.read(f), #T.calls("pull") },
 require("nowsync.queue").add(f)
 T.answers = { 2 }
 open()
-ok("pulled after yes", T.wait(function() return vim.api.nvim_buf_get_name(0) == f end))
+ok("pulled after yes", T.wait(function() return vim.fs.normalize(vim.api.nvim_buf_get_name(0)) == f end))
 eq("replaced and no longer queued", { T.read(f), require("nowsync.queue").get(f) }, { "instance", nil })
 f, open = hit("", "script")
 open()

@@ -68,6 +68,7 @@ local function rescue(rel, entry, file)
 end
 
 local function received(rel)
+  rel = rel:gsub("\\", "/")
   local file = util.in_root(rel)
   if not file or vim.fn.filereadable(file) == 0 then return end
   local queue = require("nowsync.queue")

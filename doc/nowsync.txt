@@ -626,6 +626,7 @@ root                                                     *nowsync-config-root*
 snu_cmd                                               *nowsync-config-snu_cmd*
     Default nil. Executable name or argument list, e.g. { "snu" }.
     Try snu on PATH, then npx -y @snutils/snu@latest (may download it).
+    Windows has no npx fallback: install snu or set this option.
 
 auto_start_bridge                           *nowsync-config-auto_start_bridge*
     Default true. Start snu serve --detach at startup if needed.

@@ -10,7 +10,19 @@ local t0 = vim.uv.hrtime()
 local function has(flag) return vim.tbl_contains(args, flag) end
 
 local stdin
-if (line:match("^record update") or line:match("^record create%-many") or line:match("^run")) and not has("--file") then stdin = io.read("*a") or "" end
+if (line:match("^record update") or line:match("^record create%-many") or line:match("^run")) and not has("--file") then
+  -- Read the pipe as bytes, bypassing Windows text-mode CRLF conversion.
+  local chunks = {}
+  while true do
+    local chunk, err = vim.uv.fs_read(0, 65536, -1)
+    if not chunk or chunk == "" then
+      assert(not err or err:match("^EPIPE"), err)
+      break
+    end
+    table.insert(chunks, chunk)
+  end
+  stdin = table.concat(chunks)
+end
 
 local function slurp(p)
   local fd = io.open(p, "rb")
@@ -49,7 +61,7 @@ if not out and not rule.err then
   end
 end
 
-local fd = assert(io.open(dir .. "/calls.log", "a"))
+local fd = assert(io.open(dir .. "/calls.log", "ab"))
 fd:write(vim.json.encode({ args = args, stdin = stdin, t0 = t0, t1 = vim.uv.hrtime() }) .. "\n")
 fd:close()
 

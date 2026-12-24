@@ -53,12 +53,16 @@ end
 
 --- Files under `prefix` that a pull could overwrite: unsaved buffers and queued files.
 function M.at_risk(prefix)
+  if util.is_windows() then
+    local slash = prefix:sub(-1) == "/"
+    prefix = util.normalize(prefix) .. (slash and "/" or "")
+  end
   local out = {}
   for _, e in ipairs(queue().list()) do
     if vim.startswith(e.file, prefix) then out[e.file] = true end
   end
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    local name = vim.fs.normalize(vim.api.nvim_buf_get_name(b))
+    local name = util.normalize(vim.api.nvim_buf_get_name(b))
     if vim.bo[b].modified and vim.startswith(name, prefix) then out[name] = true end
   end
   local files = vim.tbl_keys(out)
@@ -280,14 +284,28 @@ function M.rename(file, new)
   end
   local monitor = require("nowsync.monitor")
   monitor.hold()
-  for from, to in pairs(moves) do vim.uv.fs_rename(from, to) end
+  local moved = {}
+  local function failed(err)
+    for old, target in pairs(moved) do
+      local ok, reason = vim.uv.fs_rename(target, old)
+      if not ok then err = err .. "\nCould not restore " .. old .. ": " .. tostring(reason) end
+    end
+    monitor.release()
+    util.error("Rename failed: " .. err)
+  end
+  for from, to in pairs(moves) do
+    local ok, err = vim.uv.fs_rename(from, to)
+    if not ok then return failed(tostring(err)) end
+    moved[from] = to
+  end
   if map[info.name] then
     map[new], map[info.name] = map[info.name], nil
-    util.write_file(info.map, util.encode_map(map), true)
+    local ok, err = util.write_file(info.map, util.encode_map(map), true)
+    if not ok then return failed(tostring(err)) end
   end
   for from, to in pairs(moves) do
     for _, b in ipairs(vim.api.nvim_list_bufs()) do
-      local name = vim.fs.normalize(vim.api.nvim_buf_get_name(b))
+      local name = util.normalize(vim.api.nvim_buf_get_name(b))
       if name == from or vim.startswith(name, from .. "/") then
         local target = to .. name:sub(#from + 1)
         vim.api.nvim_buf_set_name(b, target)

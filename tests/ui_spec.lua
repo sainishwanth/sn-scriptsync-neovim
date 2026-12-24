@@ -106,7 +106,7 @@ b = T.file("irmtest/x_app/sys_script/B.script.js", "b")
 T.picks = { "irmtest", "B.script" }
 vim.cmd("NowSync files")
 eq("instance, then file", T.prompts, { "ServiceNow instance", "Synced files" })
-eq("picked file opens", vim.api.nvim_buf_get_name(0), b)
+eq("picked file opens", vim.fs.normalize(vim.api.nvim_buf_get_name(0)), b)
 vim.cmd("enew")
 T.prompts, T.picks = {}, { "irmdev", "global" }
 vim.cmd("NowSync tree")
@@ -185,6 +185,13 @@ ok("start", T.wait(function() return T.noted("Bridge started") end))
 eq("detached", #T.calls("serve --detach"), 1)
 T.notes = {}
 local here = vim.uv.cwd()
+local bridge = require("nowsync.bridge")
+if vim.fn.has("linux") == 1 and vim.uv.fs_stat("/proc/self/cwd") then
+  eq("Linux bridge cwd", bridge.bridge_cwd(vim.uv.os_getpid()), here)
+else
+  eq("no bridge cwd available", bridge.bridge_cwd(vim.uv.os_getpid()), nil)
+  bridge.bridge_cwd = function() return here end
+end
 T.rules({ { match = "status", out = { running = true, pid = vim.uv.os_getpid(), hostKind = "standalone" } } })
 vim.cmd("NowSync start")
 ok("a bridge in another folder is reported", T.wait(function() return T.noted("already running from " .. here) end))
@@ -224,7 +231,7 @@ T.write(a, "clicked")
 T.write(T.log, "[snu] Saved " .. D .. "A.script.js (pushed from irmdev)\n")
 T.write(b, "outside")
 T.settle(1200)
-ok("click is not opened here", vim.api.nvim_buf_get_name(0) ~= a)
+ok("click is not opened here", vim.fs.normalize(vim.api.nvim_buf_get_name(0)) ~= a)
 eq("outside change is not queued here", #require("nowsync.queue").list(), 0)
 vim.api.nvim_exec_autocmds("FocusGained", {})
 eq("focus takes over", watch.is_active(), true)
@@ -248,7 +255,7 @@ T.write(T.log, "[snu] Saved " .. D .. "A.script.js (pushed from irmdev)\n")
 watch.drain()
 local copies = vim.fn.glob(vim.fn.stdpath("state") .. "/nowsync/backup/*A.script.js*", true, true)
 eq("copy holds my text", T.read(copies[#copies] or ""), "mine, not pushed")
-eq("click opens the file", vim.api.nvim_buf_get_name(0), a)
+eq("click opens the file", vim.fs.normalize(vim.api.nvim_buf_get_name(0)), a)
 eq("queue entry is gone", require("nowsync.queue").get(a), nil)
 
 -- guard prompt on production: No is the default, and answering No sends nothing

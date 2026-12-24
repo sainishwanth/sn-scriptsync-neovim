@@ -1,5 +1,18 @@
 # Troubleshooting
 
+## Windows
+
+Keep Neovim running for browser clicks. The plugin watches the bridge log
+and opens files in the last focused session. Only Linux has the optional
+launcher and automatic detection of a bridge started in another folder.
+
+If startup fails, check `where.exe node` and `where.exe snu` in a terminal.
+Restart Neovim after changing PATH. The plugin reads the npm package's
+`bin` entry beside the shim and runs Node directly to preserve queries.
+If the package layout differs, set `snu_cmd` to an argument list such as
+`{ "node", "C:/Tools/snu/dist/cli.js" }`, replacing the second item with
+the actual JavaScript entry. Avoid `cmd /c` and batch files in overrides.
+
 ## A click does not open the script
 
 1. Start Neovim with nowsync loaded. Run `:checkhealth nowsync`. It checks

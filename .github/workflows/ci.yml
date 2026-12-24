@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        version: [stable]
+        include:
+          - os: ubuntu-latest
+            version: v0.10.4
+    runs-on: ${{ matrix.os }}
+    env:
+      RELEASE: https://github.com/neovim/neovim/releases/download/${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Neovim on Linux or macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=nvim-linux-x86_64
+          if [[ "$RUNNER_OS" == macOS ]]; then archive="nvim-macos-$(uname -m)"; fi
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 "$RELEASE/$archive.tar.gz" -o nvim.tar.gz
+          tar -xzf nvim.tar.gz
+          test -x "$PWD/$archive/bin/nvim"
+          echo "$PWD/$archive/bin" >> "$GITHUB_PATH"
+      - name: Install Neovim on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:RUNNER_TEMP
+          Invoke-WebRequest "$env:RELEASE/nvim-win64.zip" -OutFile nvim.zip
+          Expand-Archive nvim.zip -DestinationPath .
+          if (!(Test-Path nvim-win64/bin/nvim.exe)) { throw 'Missing Neovim executable' }
+          "$env:RUNNER_TEMP\nvim-win64\bin" >> $env:GITHUB_PATH
+      - run: nvim --version
+      - run: nvim -l tests/run.lua

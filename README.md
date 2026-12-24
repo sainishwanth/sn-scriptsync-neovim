@@ -76,6 +76,14 @@ shows the update set **Ticket fixes**.
 The screenshots use sample data and Neovim's built-in dialogs. A UI plugin
 can change how those dialogs look.
 
+### Windows
+
+Install Node.js and the CLI as above, then restart Neovim so it sees the
+updated PATH. Keep Neovim open. Browser clicks open files in the most
+recently focused session. The [Linux launcher](extras/linux/README.md)
+is Linux-only. If the npm shim cannot be resolved, see
+[Windows troubleshooting](docs/troubleshooting.md#windows).
+
 ## Everyday commands
 
 Run these in Neovim from a synced file. Type `:NowSync ` and press Tab
@@ -171,7 +179,9 @@ for access errors and features that need SN Utils Pro or Trial.
 ### Tested status
 
 Used on Linux with real ServiceNow development and UAT instances.
-Unverified on macOS, Windows and Neovim 0.10. SDK deploy and pull, creating
+Windows and macOS are untested with a real browser and instance.
+Automated Windows coverage is pending a successful CI run. Neovim 0.10
+also awaits CI verification. SDK deploy and pull, creating
 apps, tables and columns, form commands, preview, screenshots and the
 reconnect offer have not been verified on a real instance.
 

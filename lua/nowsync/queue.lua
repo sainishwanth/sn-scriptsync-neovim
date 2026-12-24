@@ -76,7 +76,7 @@ local function changed()
   require("nowsync.status").redraw()
 end
 
-function M.get(file) return entries[vim.fs.normalize(file)] end
+function M.get(file) return entries[util.normalize(file)] end
 
 --- Entries sorted by path.
 function M.list()
@@ -150,7 +150,7 @@ end
 --- Put a file in the queue without sending it. opts: { held, reason }
 function M.add(file, opts)
   opts = opts or {}
-  file = vim.fs.normalize(file)
+  file = util.normalize(file)
   local info = path.parse(file)
   if not info then return nil end
   local held, reason = opts.held and true or false, opts.reason
@@ -179,7 +179,7 @@ end
 
 --- Forget a file without touching it. Refused while it is being sent.
 function M.remove(file)
-  file = vim.fs.normalize(file)
+  file = util.normalize(file)
   local e = entries[file]
   if not e then return true end
   if IN_FLIGHT[e.state] then
@@ -497,7 +497,7 @@ function M.sync(files, opts)
   end
 
   for _, file in ipairs(files) do
-    file = vim.fs.normalize(file)
+    file = util.normalize(file)
     local info, why = path.parse(file)
     if not info then
       util.warn(why or ("Not a synced ServiceNow file: " .. file))
