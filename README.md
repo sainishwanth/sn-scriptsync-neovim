@@ -180,8 +180,8 @@ for access errors and features that need SN Utils Pro or Trial.
 
 Used on Linux with real ServiceNow development and UAT instances.
 Windows and macOS are untested with a real browser and instance.
-Automated Windows coverage is pending a successful CI run. Neovim 0.10
-also awaits CI verification. SDK deploy and pull, creating
+Automated tests run on Linux, Windows and macOS, and on Neovim 0.10 on
+Linux. SDK deploy and pull, creating
 apps, tables and columns, form commands, preview, screenshots and the
 reconnect offer have not been verified on a real instance.
 
